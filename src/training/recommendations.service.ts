@@ -1,3 +1,4 @@
+import { calculateAge } from "../common/player-profile";
 import { privatePlayer } from "../auth/clerk/metadata";
 import {
   Injectable,
@@ -163,6 +164,29 @@ export class TrainingRecommendations {
     const lookup = (f: any): FactEvidence => {
       const unknown = { value: null, source: "UNKNOWN" };
       switch (f.fact) {
+        case "age":
+          return {
+            value: calculateAge(player.birthDate),
+            source: player.birthDate ? "PRIVATE_PLAYER_PROFILE" : "UNKNOWN",
+          };
+        case "heightInches":
+          return {
+            value: player.heightInches ?? null,
+            source:
+              player.heightInches == null
+                ? "UNKNOWN"
+                : "PRIVATE_PLAYER_PROFILE_INCHES",
+          };
+        // Transitional rule alias, converted explicitly from canonical inches.
+        case "heightCm":
+          return {
+            value:
+              player.heightInches == null ? null : player.heightInches * 2.54,
+            source:
+              player.heightInches == null
+                ? "UNKNOWN"
+                : "PRIVATE_PLAYER_PROFILE_INCHES_CONVERTED_TO_CM",
+          };
         case "overallLevel":
           return {
             value: assessment?.overallLevel ?? null,

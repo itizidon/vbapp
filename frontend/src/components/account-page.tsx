@@ -1,4 +1,5 @@
 "use client";
+import { ProfileMeasurementSettings } from "./profile-measurement-settings";
 import { UserProfile } from "@clerk/nextjs";
 
 import { AccountProcessingPrivacy } from "./feedback-privacy-controls";
@@ -48,6 +49,7 @@ export function AccountPage() {
           </p>
         </section>
         <AccountMenu />
+        <ProfileMeasurementSettings me={me} />
         <Link
           href="/onboarding"
           className="font-semibold text-primary underline"

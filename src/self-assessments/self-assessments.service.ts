@@ -1,3 +1,4 @@
+import { validatePlayerProfile } from "../common/player-profile";
 import {
   BadRequestException,
   ForbiddenException,
@@ -163,28 +164,23 @@ export class SelfAssessmentsService {
   }
   async onboard(
     userId: string,
-    input: CreateSelfAssessmentInput & { age: number; heightCm: number },
+    input: CreateSelfAssessmentInput & {
+      birthDate: string;
+      heightInches: number;
+    },
   ) {
-    if (
-      !Number.isInteger(input.age) ||
-      input.age < 13 ||
-      input.age > 120 ||
-      !Number.isInteger(input.heightCm) ||
-      input.heightCm < 50 ||
-      input.heightCm > 300
-    )
-      throw new BadRequestException("Invalid player profile");
-    return this.save(
-      userId,
-      input,
-      { age: input.age, heightCm: input.heightCm },
-      true,
-    );
+    let profile;
+    try {
+      profile = validatePlayerProfile(input);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+    return this.save(userId, input, profile, true);
   }
   private async save(
     userId: string,
     input: CreateSelfAssessmentInput,
-    extra: { age?: number; heightCm?: number } = {},
+    extra: { birthDate?: string; heightInches?: number } = {},
     onboard = false,
   ) {
     const assessment = await this.validate({

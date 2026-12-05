@@ -1,5 +1,6 @@
-import {ClerkUserService}from"../auth/clerk/users";
-import {privatePlayer}from"../auth/clerk/metadata";
+import { coachingProfile } from "../auth/clerk/profile-fields";
+import { ClerkUserService } from "../auth/clerk/users";
+import { privatePlayer } from "../auth/clerk/metadata";
 import {
   BadRequestException,
   ForbiddenException,
@@ -49,7 +50,7 @@ export class AiCoachService {
     private readonly engine: CoachEngine,
     private readonly api: CoachOpenAI,
     private readonly tools: CoachTools,
-    private readonly users:ClerkUserService = new ClerkUserService(),
+    private readonly users: ClerkUserService = new ClerkUserService(),
   ) {}
   private config() {
     try {
@@ -343,7 +344,8 @@ export class AiCoachService {
           " characters.",
       );
     input = { ...input, question: input.question.trim() };
-    const owner=privatePlayer(await this.users.getUserById(actorId,true));
+    const clerkOwner = await this.users.getUserById(actorId, true);
+    const owner = privatePlayer(clerkOwner);
     if (!owner?.aiCoachingEnabled)
       throw new ForbiddenException(
         "Private AI coaching is disabled in your account privacy settings",
@@ -450,6 +452,7 @@ export class AiCoachService {
             )
               throw new CoachFailure("OUTDATED", safeMessages.OUTDATED);
           },
+          coachingProfile(clerkOwner),
         ),
         timeout,
       ]);

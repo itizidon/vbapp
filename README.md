@@ -30,6 +30,18 @@ Matches, feedback, rating ledgers, AI analyses and training activity reference C
 
 Run `pnpm test:unit`. For database regression checks, explicitly set `TEST_DATABASE_URL` to an isolated database prepared through the cutover CLI, then run `pnpm test:integration`. Tests use a fake Clerk transport with real signed token fixtures and do not create a local identity table. Never point integration tests at application or production data.
 
+## Local sample feedback
+
+`pnpm feedback:seed:demo --email YOUR_EMAIL --create-demo-reviewers` previews 80 sample reviews for an existing local Clerk account. Add `--execute` to create the data; use `--count 100` for a larger set. Complete Beach Volleyball onboarding first. The explicit demo-reviewer option creates two named, passwordless sample accounts with reserved `+clerk_test@example.com` addresses in the configured **development** Clerk instance. Clerk creates these identifiers as verified; no verification email is requested. Alternatively, pass one or more `--reviewer-id user_...` values for existing development accounts with completed onboarding.
+
+The default mix contains 50 reviews about your account (10 guest, 10 direct registered, 10 approved assigned, 10 pending assigned, and 10 rejected assigned) plus 30 reviews assigned to you (10 pending, 10 approved, 10 rejected) about the test players. All reviews have five decimal skill ratings, sample comments and completed practice matches; some combine two games. Guest reviews are unverified published reviews, not reviewer-approved feedback. Sample links are deliberately nonshareable. Registered approvals use the usual reviewer IDs/stamps, and pending items can be approved or rejected through the normal interface.
+
+The command only accepts loopback development databases and `sk_test_` Clerk keys. It cannot target QA or production. Privacy permissions remain off; no external AI/embedding calls or fabricated consent are generated. Published registered samples affect local internal ratings. Sample text and users are labeled clearly. Deterministic IDs make reruns resumable without duplicating records or overwriting approval decisions; keep the same reviewer selection when rerunning. This fixture is separate from `prisma:seed` and is never run during deployment.
+
+## Birth date and height
+
+Onboarding and Account settings now use private birth dates and feet/inches. Age is derived using a UTC calendar; height is stored as whole inches in Clerk. Existing numeric ages remain historical information, with no fabricated birthday. See [profile fields, compatibility and manual Clerk migration](docs/player-profile-fields.md) for the calendar policy, legacy conversion, API changes and production rollout commands. No PostgreSQL user/profile table or schema migration is added.
+
 ## Account visibility and player histories
 
 Accounts default to private (Clerk public metadata `bvbtips.isPublic = false`). Apply migrations with `pnpm prisma:deploy` and regenerate the client with `pnpm prisma:generate` before starting the updated backend.

@@ -46,8 +46,8 @@ describeDb("internal ratings PostgreSQL integration", () => {
             username: suffix,
             email: `${suffix}@example.test`,
             passwordHash: "not-a-login",
-            age: 20,
-            heightCm: 180,
+            birthDate: "1998-06-15",
+            heightInches: 71,
           },
         });
         const assessment = await self.create(user.id, {
@@ -235,8 +235,8 @@ describeDb("internal ratings PostgreSQL integration", () => {
         username: suffix,
         email: `${suffix}@example.test`,
         passwordHash: "unused",
-        age: 20,
-        heightCm: 180,
+        birthDate: "1998-06-15",
+        heightInches: 71,
       },
     });
     const saved = await feedback.submit(unassessed.id, {
@@ -389,8 +389,8 @@ describeDb("internal ratings PostgreSQL integration", () => {
         username: suffix,
         email: `${suffix}@example.test`,
         passwordHash: "unused",
-        age: 20,
-        heightCm: 180,
+        birthDate: "1998-06-15",
+        heightInches: 71,
       },
     });
     await self.create(target.id, {

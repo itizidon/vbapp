@@ -2,6 +2,9 @@ import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
 export const trainingFacts = [
   "overallLevel",
+  "age",
+  "heightInches",
+  "heightCm",
   "selfAssessment",
   "skillProgress",
   "feedbackThemeCount",
@@ -79,6 +82,9 @@ export function validateConditions(
     if ("all" in r) return r.all.forEach(check);
     if ("any" in r) return r.any.forEach(check);
     const numeric = [
+      "age",
+      "heightInches",
+      "heightCm",
       "selfAssessment",
       "feedbackThemeCount",
       "attackReachCm",

@@ -59,8 +59,8 @@ const url = process.env.TEST_DATABASE_URL;
     });
     afterAll(() => db.$disconnect());
     const input = () => ({
-      age: 25,
-      heightCm: 180,
+      birthDate: "1998-06-15",
+      heightInches: 71,
       sportId,
       overallLevel: "B",
       ratings: [{ skillId, rating: 3 }],
@@ -95,8 +95,8 @@ const url = process.env.TEST_DATABASE_URL;
       const id = await player(),
         profile = fixtureUsers.get(id).privateMetadata.bvbtips;
       expect(profile).toMatchObject({
-        age: 25,
-        heightCm: 180,
+        birthDate: "1998-06-15",
+        heightInches: 71,
         role: "PLAYER",
         assessment: { sportId, ratings: [{ skillId, rating: 3 }] },
       });
@@ -171,6 +171,19 @@ const url = process.env.TEST_DATABASE_URL;
           })
         ).currentRating.toNumber(),
       ).toBe(3);
+    });
+    it("edits private birthday/height without changing assessments, rating history, or visibility", async () => {
+      const id = await player();
+      const before = await db.playerInternalRating.findMany({ where: { userId: id } });
+      const events = await db.selfAssessmentRatingEvent.count({ where: { userId: id } });
+      const assessment = fixtureUsers.get(id).privateMetadata.bvbtips.assessment;
+      const visibility = { ...fixtureUsers.get(id).publicMetadata.bvbtips };
+      const saved = await users.updateMyVolleyballProfile(id, { birthDate: "1995-09-10", heightInches: 68 });
+      expect(saved).toMatchObject({ birthDate: "1995-09-10", heightInches: 68 });
+      expect(fixtureUsers.get(id).privateMetadata.bvbtips.assessment).toEqual(assessment);
+      expect(fixtureUsers.get(id).publicMetadata.bvbtips).toEqual(visibility);
+      expect(await db.selfAssessmentRatingEvent.count({ where: { userId: id } })).toBe(events);
+      expect(await db.playerInternalRating.findMany({ where: { userId: id } })).toEqual(before);
     });
     it("stores the authenticated Clerk creator and validates registered players, preserving guests", async () => {
       const owner = await player(),

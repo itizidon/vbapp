@@ -1,3 +1,4 @@
+import type { coachingProfile } from "../auth/clerk/profile-fields";
 import { Injectable } from "@nestjs/common";
 import { zodTextFormat } from "openai/helpers/zod";
 import type {
@@ -51,6 +52,7 @@ export class CoachEngine {
     signal: AbortSignal,
     onUsage: (usage: CoachUsage) => void = () => {},
     beforeCall: () => Promise<void> = async () => {},
+    playerContext?: ReturnType<typeof coachingProfile>,
   ): Promise<CoachRun> {
     const facts = profileFacts(profile),
       input: ResponseInputItem[] = [];
@@ -73,7 +75,14 @@ export class CoachEngine {
       memo = new Map<string, unknown>(),
       callIds = new Set<string>();
     const instructions =
-      COACH_SYSTEM_PROMPT + "\nCurrent UTC time: " + new Date().toISOString();
+      COACH_SYSTEM_PROMPT +
+      "\nCurrent UTC time: " +
+      new Date().toISOString() +
+      (playerContext
+        ? "\nAuthorized player context for adapting general practice suggestions only: " +
+          JSON.stringify(playerContext) +
+          "\nAge is derived from an actual birthday, or null when unknown. Height is total inches, not centimeters, standing reach, attack reach or jump reach. Do not infer jumping ability, attack clearance or performance from height alone. Do not treat these profile attributes as feedback evidence or introduce them into factual performance claims."
+        : "");
     try {
       for (let round = 0; round <= config.maxToolRounds; round++) {
         if (signal.aborted)

@@ -1,9 +1,10 @@
 export interface User {
   emailVerified?: boolean;
   onboardingComplete?: boolean;
-  age?:number|null;
-  heightCm?:number|null;
-  imageUrl?:string|null;
+  birthDate?: string | null;
+  age?: number | null;
+  heightInches?: number | null;
+  imageUrl?: string | null;
   aiCoachingEnabled?: boolean;
   isPublic: boolean;
   id: string;

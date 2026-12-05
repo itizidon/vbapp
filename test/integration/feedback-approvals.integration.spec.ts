@@ -46,8 +46,8 @@ const url = process.env.TEST_DATABASE_URL;
               username: id,
               email: `${id}@example.test`,
               passwordHash: "not-a-login",
-              age: 25,
-              heightCm: 180,
+              birthDate: "1998-06-15",
+              heightInches: 71,
             },
           });
           await self.create(user.id, {
@@ -568,8 +568,8 @@ const url = process.env.TEST_DATABASE_URL;
           username: randomUUID(),
           email: `${randomUUID()}@example.test`,
           passwordHash: "not-a-login",
-          age: 25,
-          heightCm: 180,
+          birthDate: "1998-06-15",
+          heightInches: 71,
         },
       });
       const link = await service.invite(

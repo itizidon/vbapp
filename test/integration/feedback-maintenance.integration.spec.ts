@@ -99,8 +99,8 @@ const url = process.env.TEST_DATABASE_URL;
             username: id,
             email: id + "@example.test",
             passwordHash: "fixture",
-            age: 25,
-            heightCm: 180,
+            birthDate: "1998-06-15",
+            heightInches: 71,
           },
         });
       }),

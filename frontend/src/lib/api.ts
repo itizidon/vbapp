@@ -33,7 +33,7 @@ export async function gql<T>(
   return result.data as T;
 }
 export const USER_FIELDS =
-  "id username email age heightCm imageUrl createdAt isPublic aiCoachingEnabled emailVerified onboardingComplete";
+  "id username email birthDate age heightInches imageUrl createdAt isPublic aiCoachingEnabled emailVerified onboardingComplete";
 export const FEEDBACK_FIELDS =
   "id recipientId matchId matches {id description playedAt} sportId reviewerId reviewerUsername guestName overallComment createdAt status pendingAiAllowed privateAnalyticsAllowed privateCoachingAllowed publicAnalyticsAllowed analyticsAllowed evidenceAllowed ratings { skillId rating comment }";
 export const CATALOG = `query Catalog { sports { id name slug skills { id name slug sportId active requiredForSelfAssessment description } } }`;

@@ -11,11 +11,16 @@ const missing = () =>
 const clone = (x: any) => JSON.parse(JSON.stringify(x));
 const merge = (a: any, b: any): any => {
   const out = { ...a };
-  for (const [k, v] of Object.entries(b ?? {}))
+  for (const [k, v] of Object.entries(b ?? {})) {
+    if (v === null) {
+      delete out[k];
+      continue;
+    }
     out[k] =
       v && typeof v === "object" && !Array.isArray(v)
         ? merge(out[k] ?? {}, v)
         : v;
+  }
   return out;
 };
 export function createFixtureUser(data: any = {}) {
@@ -54,8 +59,12 @@ export function createFixtureUser(data: any = {}) {
       bvbtips: {
         version: 1,
         role: "PLAYER",
-        age: data.age ?? 25,
-        heightCm: data.heightCm ?? 180,
+        ...(data.age !== undefined
+          ? { age: data.age }
+          : { birthDate: data.birthDate ?? "1998-06-15" }),
+        ...(data.heightCm !== undefined
+          ? { heightCm: data.heightCm }
+          : { heightInches: data.heightInches ?? 71 }),
         aiCoachingEnabled: data.aiCoachingEnabled ?? true,
       },
     },

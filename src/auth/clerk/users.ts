@@ -1,3 +1,9 @@
+import {
+  calculateAge,
+  validatePlayerProfile,
+} from "../../common/player-profile";
+import { rawProfile, profileFieldPlan } from "./profile-fields";
+import { clerkRetry } from "./retry";
 import { PrismaService } from "../../prisma/prisma.service";
 import { createClerkClient, type User } from "@clerk/backend";
 import {
@@ -46,7 +52,7 @@ export class ClerkUserService {
     const cached = this.cache.get(id);
     if (!fresh && cached && cached.expires > Date.now()) return cached.user;
     try {
-      const user = await this.client().users.getUser(id);
+      const user = await clerkRetry(() => this.client().users.getUser(id));
       if (user.banned || user.locked)
         throw new NotFoundException("Player unavailable");
       return this.remember(user);
@@ -171,8 +177,14 @@ export class ClerkUserService {
       emailVerified: primary?.verification?.status === "verified",
       createdAt: new Date(user.createdAt),
       updatedAt: new Date(user.updatedAt),
-      age: profile.age ?? null,
-      heightCm: profile.heightCm ?? null,
+      birthDate: profile.birthDate ?? null,
+      age: calculateAge(profile.birthDate),
+      heightInches: profile.heightInches ?? null,
+      // Transitional GraphQL projection; never written back to Clerk.
+      heightCm:
+        profile.heightInches == null
+          ? null
+          : Math.round(profile.heightInches * 2.54),
       onboardingComplete: publicPlayer(user).onboardingComplete,
       aiCoachingEnabled: profile.aiCoachingEnabled,
     };
@@ -244,15 +256,95 @@ export class ClerkUserService {
         "Player settings exceed the metadata limit",
       );
     try {
-      const user = await this.client().users.updateUserMetadata(id, {
-        privateMetadata: { bvbtips: profile },
-        publicMetadata: { bvbtips: pub },
-      });
+      let user = await clerkRetry(() =>
+        this.client().users.updateUserMetadata(id, {
+          privateMetadata: { bvbtips: profile },
+          publicMetadata: { bvbtips: pub },
+        }),
+      );
       this.invalidate(id);
+      if ("birthDate" in privatePatch || "heightInches" in privatePatch) {
+        user = await this.getUserById(id, true);
+        const saved = rawProfile(user);
+        if (
+          ("birthDate" in privatePatch &&
+            saved.birthDate !== privatePatch.birthDate) ||
+          ("heightInches" in privatePatch &&
+            saved.heightInches !== privatePatch.heightInches)
+        )
+          throw new Error("Profile verification failed");
+        const cleanup = profileFieldPlan(saved).cleanup;
+        if (Object.keys(cleanup).length)
+          user = await clerkRetry(() =>
+            this.client().users.updateUserMetadata(id, {
+              privateMetadata: { bvbtips: cleanup },
+            }),
+          );
+        this.invalidate(id);
+      }
       return user;
     } catch {
       throw new ServiceUnavailableException("Unable to save player settings");
     }
+  }
+  async updateMyVolleyballProfile(
+    id: string,
+    input: { birthDate: string; heightInches: number },
+  ) {
+    let profile;
+    try {
+      profile = validatePlayerProfile(input);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+    await this.updatePlayerMetadata(id, profile);
+    return this.getCurrentUser(id);
+  }
+  async migrateProfileFields(id: string, execute = false) {
+    const migrate = async () => {
+      let user = await this.getUserById(id, true);
+      const plan = profileFieldPlan(rawProfile(user));
+      if (!execute || !plan.changed)
+        return {
+          changed: plan.changed,
+          issues: plan.issues,
+          birthDateMissing: !plan.birthDate,
+          heightMissing: plan.heightInches === null,
+        };
+      if (Object.keys(plan.patch).length)
+        await clerkRetry(() =>
+          this.client().users.updateUserMetadata(id, {
+            privateMetadata: { bvbtips: plan.patch },
+          }),
+        );
+      user = await this.getUserById(id, true);
+      const saved = rawProfile(user);
+      for (const [key, value] of Object.entries(plan.patch))
+        if (saved[key] !== value)
+          throw new ServiceUnavailableException(
+            "Profile migration verification failed; legacy values were retained",
+          );
+      const cleanup = profileFieldPlan(saved).cleanup;
+      if (Object.keys(cleanup).length)
+        await clerkRetry(() =>
+          this.client().users.updateUserMetadata(id, {
+            privateMetadata: { bvbtips: cleanup },
+          }),
+        );
+      this.invalidate(id);
+      const verified = rawProfile(await this.getUserById(id, true));
+      if (Object.keys(cleanup).some((key) => verified[key] != null))
+        throw new ServiceUnavailableException(
+          "Profile migration cleanup could not be verified",
+        );
+      return {
+        changed: true,
+        issues: plan.issues,
+        birthDateMissing: !plan.birthDate,
+        heightMissing: plan.heightInches === null,
+      };
+    };
+    return execute ? this.withPlayerLock(id, migrate) : migrate();
   }
   async isAdmin(id: string) {
     return privatePlayer(await this.getUserById(id, true)).role === "ADMIN";

@@ -775,6 +775,7 @@ type Mutation {
   updateMatchTeam(input: UpdateTeamInput!): MatchTeamModel!
   updateMySkillProgress(skillId: ID!, state: String!): TrainingJSON!
   updateMyTrainingProfile(data: TrainingJSON!): TrainingJSON!
+  updateMyVolleyballProfile(input: UpdateMyVolleyballProfileInput!): UserModel!
   updatePrivateCoachingPreference(enabled: Boolean!): UserModel!
   updateReferenceVideo(id: ID!, input: UpdateReferenceVideoInput!): DrillReferenceVideoModel!
   updateSelfAssessment(input: UpdateSelfAssessmentInput!): SelfAssessmentModel!
@@ -843,8 +844,8 @@ type PlayerDirectoryModel {
 }
 
 input PlayerOnboardingInput {
-  age: Int!
-  heightCm: Int!
+  birthDate: String!
+  heightInches: Int!
   overallLevel: String!
   ratings: [AssessmentRatingInput!]!
   sportId: ID!
@@ -1282,6 +1283,11 @@ input UpdateMatchInput {
   status: MatchStatus
 }
 
+input UpdateMyVolleyballProfileInput {
+  birthDate: String!
+  heightInches: Int!
+}
+
 input UpdateReferenceVideoInput {
   description: String
   isPrimary: Boolean
@@ -1339,10 +1345,12 @@ input UpdateTechniqueCheckpointInput {
 type UserModel {
   age: Int
   aiCoachingEnabled: Boolean!
+  birthDate: String
   createdAt: DateTime!
   email: String!
   emailVerified: Boolean!
-  heightCm: Int
+  heightCm: Int @deprecated(reason: "Use heightInches")
+  heightInches: Int
   id: ID!
   imageUrl: String
   isPublic: Boolean!

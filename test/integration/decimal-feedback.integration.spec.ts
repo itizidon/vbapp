@@ -53,8 +53,8 @@ const url = process.env.TEST_DATABASE_URL;
           email: id + "@example.test",
           emailVerifiedAt: new Date(), // Authenticated feature fixtures have completed email verification.
           passwordHash: "fixture",
-          age: 25,
-          heightCm: 180,
+          birthDate: "1998-06-15",
+          heightInches: 71,
         },
       });
       users.push(user.id);

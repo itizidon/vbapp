@@ -78,8 +78,8 @@ it("can replace obsolete Clerk metadata using the new catalog during onboarding"
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ id: skillId }]);
   const saved = await service.onboard("user_fixture", {
-    age: 25,
-    heightCm: 180,
+    birthDate: "1998-06-15",
+      heightInches: 71,
     sportId,
     overallLevel: "B",
     ratings: [{ skillId, rating: 4 }],

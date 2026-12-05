@@ -366,3 +366,17 @@ describe("AI coach source validation and tool protocol", () => {
     expect(result.answer.evidence[0].factId).toBe("weakness.platform_control");
   });
 });
+
+it("uses derived private context with explicit inches while excluding birth dates from model requests", async () => {
+  const { coachingProfile } = await import("../src/auth/clerk/profile-fields");
+  const h = harness();
+  h.api.respond.mockResolvedValueOnce(response([call()])).mockResolvedValueOnce(response([], JSON.stringify(draft())));
+  const context = coachingProfile({privateMetadata:{bvbtips:{birthDate:"1998-06-15",heightInches:68,assessment:{overallLevel:"BB",ratings:[]},legacyAge:99}}});
+  await h.engine.run(COACH_PLAYER,COACH_SPORT,"How is my passing?",coachProfile(),[],config(),new AbortController().signal,undefined,undefined,context);
+  const sent = JSON.stringify(h.api.respond.mock.calls[0][0]);
+  expect(sent).toContain('heightInches');
+  expect(sent).toContain('68');
+  expect(sent).not.toContain("1998-06-15");
+  expect(sent).not.toContain("legacyAge");
+  expect(h.api.respond.mock.calls[0][0].instructions).toContain("Do not infer jumping ability");
+});

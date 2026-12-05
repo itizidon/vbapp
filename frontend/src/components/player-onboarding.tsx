@@ -8,6 +8,12 @@ import { gql } from "@/lib/api";
 import { Brand } from "./app-shell";
 import { RatingStars, Pending } from "./common";
 import { Button } from "./ui/button";
+import { PlayerMeasurements } from "./player-measurements";
+import {
+  feetAndInchesToTotalInches,
+  totalInchesToFeetAndInches,
+  validatePlayerProfile,
+} from "@/lib/player-profile";
 export function PlayerOnboarding({
   returnTo = "/matches",
 }: {
@@ -18,15 +24,23 @@ export function PlayerOnboarding({
     router = useRouter(),
     client = useQueryClient(),
     clerk = useClerkUser();
-  const [age, setAge] = useState(""),
-    [height, setHeight] = useState(""),
+  const [birthDate, setBirthDate] = useState(""),
+    [feet, setFeet] = useState(""),
+    [inches, setInches] = useState(""),
     [level, setLevel] = useState(""),
     [ratings, setRatings] = useState<Record<string, number>>({}),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   useEffect(() => {
     const me = account.data?.me;
-    if (!me?.onboardingComplete) return;
+    if (!me) return;
+    setBirthDate(me.birthDate ?? "");
+    if (me.heightInches != null) {
+      const height = totalInchesToFeetAndInches(me.heightInches);
+      setFeet(String(height.feet));
+      setInches(String(height.inches));
+    }
+    if (!me.onboardingComplete) return;
     let cancelled = false;
     void gql<{
       mySelfAssessments: {
@@ -36,8 +50,6 @@ export function PlayerOnboarding({
     }>("{mySelfAssessments{overallLevel ratings{skillId rating}}}")
       .then((data) => {
         if (cancelled) return;
-        setAge(String(me.age ?? ""));
-        setHeight(String(me.heightCm ?? ""));
         const a = data.mySelfAssessments[0];
         if (a) {
           setLevel(a.overallLevel);
@@ -64,12 +76,17 @@ export function PlayerOnboarding({
     setBusy(true);
     setError("");
     try {
+      if (!feet.trim() || !inches.trim())
+        throw new Error("Enter your height in feet and inches.");
+      const profile = validatePlayerProfile({
+        birthDate,
+        heightInches: feetAndInchesToTotalInches(Number(feet), Number(inches)),
+      });
       await gql(
         "mutation CompletePlayerOnboarding($input:PlayerOnboardingInput!){completePlayerOnboarding(input:$input){id onboardingComplete}}",
         {
           input: {
-            age: Number(age),
-            heightCm: Number(height),
+            ...profile,
             sportId: sport.id,
             overallLevel: level,
             ratings: Object.entries(ratings).map(([skillId, rating]) => ({
@@ -94,7 +111,8 @@ export function PlayerOnboarding({
       <section className="panel space-y-5">
         <h1>Your player profile</h1>
         <p className="subtle">
-          Tell us about your game. Age, height and self-assessment are private.
+          Tell us about your game. Your birthday, height and self-assessment are
+          private.
         </p>
         {catalog.isPending ? (
           <Pending label="Loading volleyball skills…" />
@@ -109,30 +127,18 @@ export function PlayerOnboarding({
             onSubmit={submit}
             className="space-y-5"
           >
-            <div className="grid grid-cols-2 gap-4">
-              <label className="field">
-                Age
-                <input
-                  type="number"
-                  min={13}
-                  max={120}
-                  required
-                  value={age}
-                  onChange={(e) => setAge(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                Height (cm)
-                <input
-                  type="number"
-                  min={50}
-                  max={300}
-                  required
-                  value={height}
-                  onChange={(e) => setHeight(e.target.value)}
-                />
-              </label>
-            </div>
+            <PlayerMeasurements
+              birthDate={birthDate}
+              feet={feet}
+              inches={inches}
+              onBirthDate={setBirthDate}
+              onFeet={setFeet}
+              onInches={setInches}
+              birthdayMissing={
+                !!account.data?.me.onboardingComplete &&
+                !account.data.me.birthDate
+              }
+            />
             <label className="field">
               Volleyball level
               <select

@@ -16,11 +16,25 @@ import { AuthUser, CurrentUser } from "../common/current-user.decorator";
 import { ClerkUserService } from "./clerk/users";
 import { SelfAssessmentsService } from "../self-assessments/self-assessments.service";
 import { CreateSelfAssessmentInput } from "../common/inputs";
-import { IsInt, Min, Max } from "class-validator";
+import { IsInt, Min, Max, IsString, Matches } from "class-validator";
+import { PROFILE_LIMITS } from "../common/player-profile";
 @InputType()
 export class PlayerOnboardingInput extends CreateSelfAssessmentInput {
-  @Field(() => Int) @IsInt() @Min(13) @Max(120) age!: number;
-  @Field(() => Int) @IsInt() @Min(50) @Max(300) heightCm!: number;
+  @Field() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate!: string;
+  @Field(() => Int)
+  @IsInt()
+  @Min(PROFILE_LIMITS.minHeightInches)
+  @Max(PROFILE_LIMITS.maxHeightInches)
+  heightInches!: number;
+}
+@InputType()
+export class UpdateMyVolleyballProfileInput {
+  @Field() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate!: string;
+  @Field(() => Int)
+  @IsInt()
+  @Min(PROFILE_LIMITS.minHeightInches)
+  @Max(PROFILE_LIMITS.maxHeightInches)
+  heightInches!: number;
 }
 @Resolver()
 export class AuthResolver {
@@ -41,6 +55,14 @@ export class AuthResolver {
   ) {
     await this.assessments.onboard(u.id, input);
     return this.users.getCurrentUser(u.id);
+  }
+  @UseGuards(OnboardingAuthGuard)
+  @Mutation(() => UserModel)
+  updateMyVolleyballProfile(
+    @CurrentUser() u: AuthUser,
+    @Args("input") input: UpdateMyVolleyballProfileInput,
+  ) {
+    return this.users.updateMyVolleyballProfile(u.id, input);
   }
   @UseGuards(GqlAuthGuard)
   @Query(() => [MemberModel])
