@@ -154,7 +154,7 @@ export function useFeedbackDetails(id: string) {
     queryKey: ["feedback-details", id],
     queryFn: () =>
       gql<{ feedback: Feedback }>(
-        `query FeedbackDetail($id:ID!){feedback(id:$id){${FEEDBACK_FIELDS}}}`,
+        `query FeedbackDetail($id:ID!){feedback(id:$id){canApproveGuestCommentSharing ${FEEDBACK_FIELDS}}}`,
         { id },
       ),
   });

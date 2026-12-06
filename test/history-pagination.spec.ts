@@ -18,7 +18,7 @@ it('rejects reversed, empty, and invalid date ranges',()=>{
 it('applies dates before fetching a ten-row page plus lookahead without changing ownership',async()=>{
  const db:any={match:{findMany:jest.fn().mockResolvedValue([])}};
  await new MatchesService(db).list('me','cursor',from,before);
- expect(db.match.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{playedAt:{gte:from,lt:before},OR:[{createdById:'me'},{participants:{some:{userId:'me'}}}]},take:11,cursor:{id:'cursor'},skip:1,orderBy:[{createdAt:'desc'},{id:'desc'}]}));
+ expect(db.match.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{playedAt:{gte:from,lt:before},OR:[{createdById:'me'},{participants:{some:{userId:'me',status:'ACCEPTED'}}}]},take:11,cursor:{id:'cursor'},skip:1,orderBy:[{createdAt:'desc'},{id:'desc'}]}));
 });
 it.each([true,false,undefined,null])('filters feedback before pagination and preserves actor scope: %s',async matchOnly=>{
  const db:any={feedback:{findMany:jest.fn().mockResolvedValue([])}};

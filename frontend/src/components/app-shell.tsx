@@ -5,29 +5,18 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import {
-  Activity,
-  TrendingUp,
-  CalendarDays,
-  MessageSquare,
-  UserRound,
-  Moon,
-  Sun,
-  LogOut,
-} from "lucide-react";
+import {Activity,LogOut} from "lucide-react";
 import { useUser } from "@/lib/hooks";
 import { notifyAuthChanged } from "@/lib/auth-session";
 import { ApiError } from "@/lib/api";
+import { FeedbackPrivacyNotice } from "./feedback-privacy-notice";
 import { NotificationBell } from "./notification-bell";
-import { TopPlayerSearch } from "./top-player-search";
+import {ThemeToggle} from "./theme-toggle";
+export {ThemeToggle} from "./theme-toggle";
+import {DesktopNavigation,BottomNavigation,ProfileMenu,HeaderSearch} from "./workspace-navigation";
+export {DesktopNavigation,BottomNavigation} from "./workspace-navigation";
 import { Button } from "./ui/button";
 import { ErrorState, LoadingSkeleton } from "./common";
-const tabs = [
-  { href: "/matches", label: "Matches", Icon: CalendarDays },
-  { href: "/feedback", label: "Feedback", Icon: MessageSquare },
-  { href: "/analytics", label: "Analytics", Icon: TrendingUp },
-  { href: "/account", label: "Account", Icon: UserRound },
-];
 export function Brand({ href = "/" }: { href?: string }) {
   return (
     <Link
@@ -41,58 +30,6 @@ export function Brand({ href = "/" }: { href?: string }) {
       bvbtips<span className="-ml-2 text-primary">.</span>
     </Link>
   );
-}
-export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
-  return (
-    <Button
-      variant="ghost"
-      className="size-11 shrink-0 px-0"
-      aria-label="Toggle color theme"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-    >
-      <Sun size={18} className="hidden dark:block" />
-      <Moon size={18} className="dark:hidden" />
-    </Button>
-  );
-}
-function Navigation({ mobile = false }: { mobile?: boolean }) {
-  const path = usePathname();
-  return (
-    <nav
-      aria-label={mobile ? "Mobile navigation" : "Main navigation"}
-      className={
-        mobile
-          ? "fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
-          : "hidden items-center gap-1 md:flex"
-      }
-    >
-      {tabs.map(({ href, label, Icon }) => {
-        const active = path === href || path.startsWith(`${href}/`);
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className={
-              mobile
-                ? `flex min-h-16 flex-col items-center justify-center gap-1 text-xs ${active ? "text-primary" : "text-muted-foreground"}`
-                : `flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold lg:px-4 ${active ? "bg-accent text-primary" : "text-muted-foreground hover:bg-muted"}`
-            }
-          >
-            <Icon size={19} />
-            {label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-export function BottomNavigation() {
-  return <Navigation mobile />;
-}
-export function DesktopNavigation() {
-  return <Navigation />;
 }
 export function AccountMenu() {
   const {signOut}=useClerk();
@@ -165,22 +102,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <a href="#main-content" className="skip">
         Skip to content
       </a>
-      <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-sm">
-        <div className="mx-auto flex min-h-20 max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:flex-nowrap">
+      <header className="workspace-header">
+        <div className="workspace-header-inner">
           <Brand />
           <DesktopNavigation />
-          <div className="order-last w-full min-w-0 lg:order-none lg:w-56 lg:shrink-0">
-            <TopPlayerSearch enabled={!!user.data} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="workspace-header-actions">
+            <HeaderSearch enabled={!!user.data} />
             <NotificationBell />
-            <ThemeToggle />
+            <div className="workspace-desktop-theme"><ThemeToggle /></div>
+            <ProfileMenu />
           </div>
         </div>
       </header>
       <main
         id="main-content"
-        className="mx-auto max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-7 sm:px-6 md:pb-12 sm:pt-10"
+        className="workspace-main mx-auto max-w-6xl px-4 pt-7 sm:px-6 sm:pt-10"
       >
         {user.isPending || unauthenticated || needsOnboarding ? (
           <LoadingSkeleton />
@@ -190,6 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           children
         )}
       </main>
+      {user.data?.me.onboardingComplete===true && !user.error && <FeedbackPrivacyNotice key={user.data.me.id} userId={user.data.me.id}/>}
       <BottomNavigation />
     </>
   );

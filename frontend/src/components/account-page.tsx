@@ -2,7 +2,7 @@
 import { ProfileMeasurementSettings } from "./profile-measurement-settings";
 import { UserProfile } from "@clerk/nextjs";
 
-import { AccountProcessingPrivacy } from "./feedback-privacy-controls";
+import { FeedbackPrivacySettingsSection } from "./feedback-privacy-settings";
 import Link from "next/link";
 import { usePendingApprovalCount } from "@/lib/approvals";
 import { useUser } from "@/lib/hooks";
@@ -79,14 +79,13 @@ export function AccountPage() {
         <section className="panel space-y-4">
           <h2>Privacy</h2>
           <p className="subtle text-sm">
-            Feedback details are visible to its recipient and registered
-            reviewer. Private analytics and AI coaching permissions are separate
-            from optional public aggregate sharing.
+            Your account visibility controls access to your public match history. Manage feedback and AI permissions below.
           </p>
           <AccountVisibilitySwitch me={me} />
-          <AccountProcessingPrivacy />
+
         </section>
       </div>
+      <div className="mt-5"><FeedbackPrivacySettingsSection /></div>
       <section className="panel mt-5 space-y-3">
         <h2>Feedback approvals</h2>
         <p>

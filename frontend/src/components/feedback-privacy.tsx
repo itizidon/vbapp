@@ -22,9 +22,9 @@ export function FeedbackPrivacyNotice({
         Avoid adding names or contact details to comments.
       </p>
       <p>
-        Submitting feedback does not make comments public or opt you into public
+        Submitting feedback alone does not make comments public or opt you into public
         aggregates, advertising, unrelated research, or model training by
-        BVBTips. Published feedback remains visible to the recipient and its
+        BVBTips. Separate comment sharing needs author and recipient authorization. Published feedback remains visible to the recipient and its
         registered reviewer. Pending assigned reviews remain restricted until
         approval; sharing AI insights before approval requires a separate
         assigned-reviewer choice.
@@ -84,4 +84,13 @@ export function GuestPrivacyReceipts({ result }: { result: unknown }) {
       ))}
     </section>
   );
+}
+
+export function GuestSubmissionDisclosure({text,delegated=false}:{text?:string;delegated?:boolean}) {
+ return <section aria-label="Guest feedback disclosure" className="rounded-xl border border-border p-4 space-y-3 text-sm">
+ <h3 className="font-semibold">How guest feedback is used</h3>
+ <p>{text??"BVBTips stores your feedback for the receiving player. Guest names are unverified display names. Please avoid sensitive personal information."}</p>
+ {delegated?<p>This device is signed in. Submitting a guest name does not establish that guest’s permission for AI coaching or comment sharing. This review stays excluded from those optional uses.</p>:<p>Submit Feedback saves your review without external AI. Submit with AI coaching additionally authorizes eligible comments to be processed by OpenAI and confirms you are 18 or older. This is optional and also requires the receiving player’s permission.</p>}
+ <p>By submitting, you acknowledge the disclosed submission terms. <Link href="/terms" target="_blank" rel="noopener noreferrer" className="underline">Terms</Link> · <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</Link></p>
+ </section>;
 }

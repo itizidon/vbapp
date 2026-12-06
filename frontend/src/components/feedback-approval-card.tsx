@@ -9,14 +9,16 @@ import {
   useApprovalDecision,
   type ApprovalCard,
 } from "@/lib/approvals";
-import { FeedbackPermissionControls } from "./feedback-privacy-controls";
+import Link from "next/link";
 import { Button } from "./ui/button";
 import { Pending } from "./common";
 export function FeedbackApprovalCard({
   feedback,
   initialOpen = false,
   onNotice,
+  selected=false, onSelect, busy=false,
 }: {
+  selected?:boolean;onSelect?:(id:string)=>void;busy?:boolean;
   feedback: ApprovalCard;
   initialOpen?: boolean;
   onNotice?: (message: string) => void;
@@ -36,10 +38,12 @@ export function FeedbackApprovalCard({
     /already|not pending|processed|page changed/i.test(decision.error.message);
   return (
     <article
-      className="approval-review-card"
+      className={`approval-review-card ${selected?"approval-selected":""} ${pending&&onSelect?"approval-selectable":""}`}
       aria-label={`Feedback for @${feedback.recipientUsername}`}
       id={`approval-${feedback.id}`}
+      tabIndex={-1}
     >
+      {pending&&onSelect&&<label className="approval-inline-select"><input type="checkbox" aria-label={`Select feedback for @${feedback.recipientUsername}`} checked={selected} disabled={busy||decision.isPending} onChange={()=>onSelect(feedback.id)}/><span className="sr-only">Select feedback</span></label>}
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary
           aria-controls={`${id}-details`}
@@ -149,13 +153,7 @@ export function FeedbackApprovalCard({
           {!feedback.ratings.length && (
             <p className="approval-subtle">No skill ratings were submitted.</p>
           )}
-          {pending && (
-            <FeedbackPermissionControls
-              key={feedback.id}
-              feedback={feedback}
-              pending
-            />
-          )}
+          {pending && <p className="approval-subtle">Approving feedback adds it to your private feedback history and eligible skill ratings. Your <Link className="underline" href="/account#feedback-privacy">Feedback &amp; Privacy settings</Link> control whether approved comments are visible to others and whether eligible feedback can be analyzed by external AI services.</p>}
           {feedback.rejectionReason && (
             <section className="approval-comment">
               <h3>Rejection reason</h3>
@@ -184,7 +182,7 @@ export function FeedbackApprovalCard({
                 <input
                   type="checkbox"
                   checked={acknowledged}
-                  disabled={decision.isPending}
+                  disabled={busy||decision.isPending}
                   onChange={(e) => setAcknowledged(e.target.checked)}
                 />
                 <span>
@@ -203,20 +201,20 @@ export function FeedbackApprovalCard({
                     maxLength={1000}
                     rows={3}
                     value={reason}
-                    disabled={decision.isPending}
+                    disabled={busy||decision.isPending}
                     onChange={(e) => setReason(e.target.value)}
                   />
                   <div>
                     <Button
                       variant="outline"
-                      disabled={decision.isPending}
+                      disabled={busy||decision.isPending}
                       onClick={() => setRejecting(false)}
                     >
                       Cancel
                     </Button>
                     <Button
                       className="approval-reject"
-                      disabled={decision.isPending || !open}
+                      disabled={busy||decision.isPending || !open}
                       onClick={() =>
                         decision.decide({
                           id: feedback.id,
@@ -238,7 +236,7 @@ export function FeedbackApprovalCard({
                   <Button
                     variant="outline"
                     className="approval-reject"
-                    disabled={decision.isPending || !open}
+                    disabled={busy||decision.isPending || !open}
                     onClick={() => setRejecting(true)}
                   >
                     <X size={17} />
@@ -247,7 +245,7 @@ export function FeedbackApprovalCard({
                   <Button
                     className="approval-approve"
                     disabled={
-                      decision.isPending ||
+                      busy || decision.isPending ||
                       !open ||
                       !acknowledged ||
                       !feedback.ratings.length

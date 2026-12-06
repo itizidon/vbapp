@@ -26,6 +26,12 @@ export default function PrivacyPage() {
         demonstrations remain available, with creator attribution removed.
         You can also contact us using the address below about your data.
       </p>
+      <h2 className="text-xl">Feedback &amp; Privacy account preferences</h2>
+      <p>Account Settings has four independent permissions, off by default: sharing approved comments with authorized match viewers; displaying aggregate skill ratings on a public profile; external AI analysis of feedback received; and external AI analysis of feedback written. A public profile is still required for public ratings. These choices do not change internal rating calculations or delete original feedback.</p>
+      <p>Comment sharing requires separate author authorization and recipient sharing authorization for a future eligible approval. Previously private comments are not automatically shared. Shared comments omit the author’s account identity; free text may still identify people, so avoid including personal details. Turning sharing off hides comments within this scope. Turning it on again only restores comments with existing valid sharing authorization.</p>
+      <p>Optional external AI analysis requires current recipient and registered-author permissions, applicable per-review permissions, moderation and approval or explicit pending-review authorization. Guest feedback requires its own submission permission. Legacy analytics or aggregate permissions are not treated as broader account consent. External feedback processing is blocked for minors and accounts with an unknown age; this restriction is not an age-verification guarantee.</p>
+      <h2 className="text-xl">One-time privacy settings notice</h2>
+      <p>After profile onboarding, BVBTips offers these choices once per notice version. Saving can leave every optional permission off. Keep Everything Private turns all four off, with confirmation if saved permissions are on. Not Now records dismissal without changing preferences or granting consent. Reviewed/dismissed timestamps are stored separately in Clerk private metadata so the notice does not repeatedly appear across devices. If saving dismissal fails, it may appear again after refresh until the dismissal is successfully saved. Account Settings remains available at any time.</p>
       <h2 className="text-xl">Private analytics and AI coaching</h2>
       <p>
         Feedback includes ratings, optional comments, match associations and
@@ -36,8 +42,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         Private numerical analytics and private AI coaching are separate
-        permissions. The submission form offers an unchecked choice for both;
-        you can change them separately later. When AI is permitted and the
+        permissions. Registered reviewers use saved account settings. Guest feedback has a visible disclosure and a separate optional Submit with AI coaching (18+) action. Ordinary guest submission supports eligible private numerical analytics without external AI. Signed-in delegated guest submissions cannot grant a guest’s optional AI or sharing permissions. A nickname and a signed-out browser do not verify identity or age. When AI is permitted and the
         review is published or the assigned reviewer separately permits
         recipient AI before approval, comments may be sent to OpenAI to extract
         volleyball observations. Observations are embedded by OpenAI and stored
@@ -71,7 +76,7 @@ export default function PrivacyPage() {
         reviews remain private to the assigned reviewer unless that reviewer
         separately allows recipient AI insights and comment excerpts before
         approval. That choice is optional, recorded with its own notice version,
-        and can be withdrawn in Feedback privacy or the approval card. It does
+        and can be withdrawn in the legacy per-review Feedback privacy controls. It does
         not approve the review or verify authorship. Historical pending reviews
         are not automatically opted in.
       </p>
@@ -99,16 +104,23 @@ export default function PrivacyPage() {
         identity.
       </p>
       <p>
-        Recipients can disable their AI coaching in Account. Withdrawal or
-        removal excludes the source, removes derived observations/vectors and
-        invalidates profiles as applicable. Saved Coach answer content for the
-        affected player/sport is cleared to remove stale evidence. User-written
+        Recipients and registered authors can disable the corresponding AI permission in Account → Feedback & Privacy. Withdrawal or
+        removal excludes prohibited sources from future optional AI use and
+        invalidates affected profiles and saved-answer access. Account changes
+        quarantine affected observations, vectors and cached content; approved
+        retention cleanup can remove those optional artifacts later. Existing
+        per-review withdrawal and deletion procedures may remove affected
+        derived content immediately. Original reviews and independent rating
+        history are preserved unless normal deletion rules apply. User-written
         questions and operational usage records may remain under retention
         rules. Conversations expire 90 days after creation by default; an
         operator must run retention cleanup. Feedback deletion is soft deletion;
         original ratings, audit events and snapshots can remain until an
         authorized retention process removes them. Invalidation cannot recall
         copies already sent to an external provider or downloaded by a user.
+      </p>
+      <p>
+        Current preferences are stored in Clerk private metadata. BVBTips records minimal preference-change audit events (account ID, purpose, previous/new choice, timestamp, request ID and application status) without feedback content. Pending or failed updates block optional processing until retried. Audit history is removed by the existing account deletion worker; operators must include it in their retention and data-request procedures.
       </p>
       <p>
         Historical feedback is not newly opted in by this change. Previously
@@ -136,8 +148,7 @@ export default function PrivacyPage() {
         Guest receipts and account controls do not replace applicable access,
         correction or deletion rights. Legal entity, state-law applicability,
         treatment of minors, international processing arrangements and
-        production retention require operator review. No Terms of Service have
-        been provided by this repository.
+        production retention require operator review. The linked feedback submission terms describe this workflow; full service terms still require operator review.
       </p>
       <Link className="underline" href="/privacy/feedback">
         Manage feedback privacy

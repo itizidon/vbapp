@@ -37,7 +37,10 @@
     "clerk:deletions": "node dist/src/auth/clerk/deletions-cli.js",
     "clerk:prepare": "node dist/src/auth/clerk/cutover.js --prepare-schema",
     "feedback:seed:demo": "tsx --env-file=.env prisma/seed-feedback-demo.ts",
-    "clerk:profiles:migrate": "node dist/src/auth/clerk/profile-migration.js"
+    "clerk:profiles:migrate": "node dist/src/auth/clerk/profile-migration.js",
+    "privacy:status": "node dist/src/privacy/cli.js --dry-run",
+    "privacy:cleanup": "node dist/src/privacy/cli.js cleanup",
+    "feedback:duplicates": "node dist/src/feedback/match-identity-audit.js --dry-run"
   },
   "dependencies": {
     "@apollo/server": "^5.1.0",

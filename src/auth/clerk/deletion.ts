@@ -120,6 +120,7 @@ export class ClerkDeletionService implements OnModuleInit, OnModuleDestroy {
       await tx.playerSkillProgress.deleteMany({ where: { userId: subject } });
       await tx.aiCoachConversation.deleteMany({ where: { userId: subject } });
       await tx.aiCoachUsage.deleteMany({ where: { userId: subject } });
+      await tx.privacyPreferenceEvent.deleteMany({where:{clerkUserId:subject}});
       await tx.playerFeedbackAnalysisProfile.deleteMany({
         where: { userId: subject },
       });
@@ -152,6 +153,10 @@ export class ClerkDeletionService implements OnModuleInit, OnModuleDestroy {
         where: { id: { in: ids } },
         data: { overallComment: null },
       });
+      // Canonical review reservations are domain history too; remove resolvable Clerk identifiers.
+      await tx.$queryRaw`SELECT set_config('bvbtips.identity_cleanup','on',true)`;
+      await tx.feedbackMatchClaim.updateMany({where:{reviewerKey:`registered:${subject}`},data:{reviewerKey:`registered:${anonymous}`}});
+      await tx.feedbackMatchClaim.updateMany({where:{recipientId:subject},data:{recipientId:anonymous}});
       // Text scalars, never foreign keys to a user mirror; the audit-only pseudonym has no Clerk authority.
       await tx.$executeRaw`UPDATE "Feedback" SET
     "recipientId"=CASE WHEN "recipientId"=${subject} THEN ${anonymous} ELSE "recipientId" END,
@@ -174,10 +179,14 @@ export class ClerkDeletionService implements OnModuleInit, OnModuleDestroy {
         where: { actorId: subject },
         data: { actorId: null },
       });
+      // Unconfirmed invitations must not become guest participation on account deletion.
+      await tx.matchParticipant.deleteMany({where:{userId:subject,status:{not:"ACCEPTED"}}});
       await tx.matchParticipant.updateMany({
-        where: { userId: subject },
-        data: { userId: null, guestName: "Deleted player" },
+        where: { userId: subject, status: "ACCEPTED" },
+        data: { userId: null, guestName: "Deleted player", invitedById: null },
       });
+      await tx.matchParticipant.updateMany({where:{invitedById:subject,status:"PENDING"},data:{status:"CANCELED",canceledAt:new Date(),notificationReadAt:new Date()}});
+      await tx.matchParticipant.updateMany({where:{invitedById:subject},data:{invitedById:anonymous}});
       await tx.match.updateMany({
         where: { createdById: subject },
         data: { createdById: anonymous },

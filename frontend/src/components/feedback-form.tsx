@@ -36,7 +36,7 @@ import { FeedbackRatingSlider } from "./feedback-rating-slider";
 import { FeedbackQuickRatings } from "./feedback-quick-ratings";
 import { FeedbackCategoryCard } from "./feedback-category-card";
 import { FeedbackReviewerHeader } from "./feedback-reviewer-header";
-import { FeedbackPrivacyNotice, PRIVACY_NOTICE_VERSION, GuestPrivacyReceipts } from "./feedback-privacy";
+import { GuestSubmissionDisclosure, GuestPrivacyReceipts } from "./feedback-privacy";
 import { FeedbackReviewSummary } from "./feedback-review-summary";
 export function CategoryRatingInput({
   name,
@@ -140,6 +140,7 @@ function FeedbackSubmissionFields({
       if (token) {
         const result = await gql<{
           feedbackInvitation: {
+            guestSubmissionNotice?: {text:string; authorizationToken:string;aiActionAvailable:boolean;context:string}|null;
             recipientId: string;
             recipientUsername: string;
             assignedReviewer: { id: string; username: string } | null;
@@ -151,7 +152,7 @@ function FeedbackSubmissionFields({
             reviewMode?: "INDIVIDUAL_MATCHES" | "COMBINED_MATCHES";
           };
         }>(
-          `query FeedbackInvitation($token:String!){feedbackInvitation(token:$token){recipientId recipientUsername assignedReviewer{id username} approvalRequired guestSession sport{id name slug skills{id sportId name slug description active requiredForSelfAssessment}} reviewMode matches{id playedAt teams{teamNumber score players} unassignedPlayers} match{id playedAt teams{teamNumber score players} unassignedPlayers}}}`,
+          `query FeedbackInvitation($token:String!){feedbackInvitation(token:$token){guestSubmissionNotice{text authorizationToken aiActionAvailable context} recipientId recipientUsername assignedReviewer{id username} approvalRequired guestSession sport{id name slug skills{id sportId name slug description active requiredForSelfAssessment}} reviewMode matches{id playedAt teams{teamNumber score players} unassignedPlayers} match{id playedAt teams{teamNumber score players} unassignedPlayers}}}`,
           { token },
         );
         return result.feedbackInvitation;
@@ -170,6 +171,7 @@ function FeedbackSubmissionFields({
         recipientUsername: result.playerProfile.username,
         assignedReviewer: null,
         approvalRequired: false,
+        guestSubmissionNotice: null,
         guestSession: false,
         match: null as InvitedMatch | null,
         matches: [] as InvitedMatch[],
@@ -200,8 +202,10 @@ function FeedbackSubmissionFields({
     null,
   );
   const [editingReviewer, setEditingReviewer] = useState(false);
-  const requestMatches = catalog.data?.matches ?? [];
-  const batchRequest = !!token && requestMatches.length > 0;
+  const [excludedMatches,setExcludedMatches]=useState<string[]>([]);
+  const allRequestMatches=catalog.data?.matches??[];
+  const requestMatches=allRequestMatches.filter(match=>!excludedMatches.includes(match.id));
+  const batchRequest=!!token&&allRequestMatches.length>0;
   const individualRequest =
     batchRequest && catalog.data?.reviewMode !== "COMBINED_MATCHES";
   const [matchIndex, setMatchIndex] = useState(0);
@@ -244,6 +248,7 @@ function FeedbackSubmissionFields({
       guestName: "",
       overallComment: "",
       privateProcessingAllowed: false,
+      authorCommentSharingAllowed:false,
     },
   });
   const sport = catalog.data?.sport;
@@ -283,9 +288,7 @@ function FeedbackSubmissionFields({
         ratings: feedbackRatings(steps, answerSets[key] ?? {}),
         overallComment:
           key === answerKey ? values.overallComment : (matchNotes[key] ?? ""),
-        privateAnalyticsAllowed: !approvalRequired && values.privateProcessingAllowed,
-        privateCoachingAllowed: !approvalRequired && values.privateProcessingAllowed,
-        privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+
       };
     });
   }
@@ -358,18 +361,20 @@ function FeedbackSubmissionFields({
     } else setStepIndex(stepIndex + 1);
   }
   const registered = activeSession;
-  const guest = !registered;
   const assignedReviewer = catalog.data?.assignedReviewer ?? selectedReviewer;
   const approvalRequired =
     !!catalog.data?.approvalRequired || !!selectedReviewer;
   const lockedReviewer = catalog.data?.assignedReviewer;
   const giverMode =
-    lockedReviewer || registered ? "registered" : (giverType ?? "guest");
+    lockedReviewer ? "registered" : (giverType ?? (registered ? "registered" : "guest"));
+  const guest = giverMode === "guest";
+  const guestAction = useRef("SUBMIT_FEEDBACK");
+  const guestProof = useRef<string | null>(null);
   const displayedReviewer =
     assignedReviewer ?? (registered && !editingReviewer ? user.data!.me : null);
   const giverValid = giverMode === "guest" || !!displayedReviewer;
   const ownReview =
-    !approvalRequired &&
+    !guest && !approvalRequired &&
     registered &&
     user.data?.me.id === (catalog.data?.recipientId ?? recipientId);
   const eligible = recipientMatches(matches.data?.rows ?? [], recipientId);
@@ -387,15 +392,24 @@ function FeedbackSubmissionFields({
     !selected ||
     !!scopedMatchId ||
     available.some((m) => m.id === selected);
+  const checkingOwnReviewer=!guest&&registered&&displayedReviewer?.id===user.data?.me.id;
+  const selectedScopeIds=batchRequest?requestMatches.map(m=>m.id):effectiveMatchId?[effectiveMatchId]:[];
+  const checkIds=[...new Set([...selectedScopeIds,...available.map(m=>m.id)])].slice(0,100);
+  const duplicateCheck=useQuery({queryKey:["my-match-feedback-conflicts",user.data?.me.id,catalog.data?.recipientId??recipientId,checkIds.join(",")],enabled:checkingOwnReviewer&&checkIds.length>0,
+    queryFn:()=>gql<{myMatchFeedbackConflicts:{matchId:string;feedbackId?:string|null;canView:boolean;description?:string|null;playedAt?:string|null}[]}>(`query ReviewConflicts($recipientId:ID!,$matchIds:[ID!]!){myMatchFeedbackConflicts(recipientId:$recipientId,matchIds:$matchIds){matchId feedbackId canView description playedAt}}`,{recipientId:catalog.data?.recipientId??recipientId,matchIds:checkIds}),retry:false,staleTime:0});
+  const selectedConflicts=checkingOwnReviewer?(duplicateCheck.data?.myMatchFeedbackConflicts??[]).filter(c=>selectedScopeIds.includes(c.matchId)):[];
+  const conflictWaiting=checkingOwnReviewer&&selectedScopeIds.length>0&&duplicateCheck.isPending;
   const mutation = useMutation({
     mutationFn: async (values: z.infer<typeof feedbackSchema>) => {
+      if(batchRequest&&!requestMatches.length)throw new Error("Choose at least one available match.");
+      if(selectedConflicts.length)throw new Error("You have already reviewed one or more selected matches. View your existing review or deselect those matches.");
       if (!sport)
         throw new Error(
           "This invitation’s sport is unavailable. Ask the player for a new link.",
         );
       if (ownReview)
         throw new Error("You cannot leave feedback about yourself.");
-      if (guest && !token)
+      if (guest && !token && !registered)
         throw new Error(
           "Sign in or open a guest invitation to submit feedback.",
         );
@@ -403,12 +417,12 @@ function FeedbackSubmissionFields({
         throw new Error(
           "Choose a match you can access, or select General Feedback.",
         );
-      const { guestName, privateProcessingAllowed, ...rest } = values;
+      const { guestName, privateProcessingAllowed: _unused, authorCommentSharingAllowed: _sharing, ...rest } = values;
+      const guestContext=guest?{asGuest:true,guestName:guestName.trim()||undefined,
+        guestNoticeToken:guestProof.current??undefined,guestSubmissionAction:guestAction.current}:{asGuest:false};
       const input = {
         ...rest,
-        privateAnalyticsAllowed: !approvalRequired && privateProcessingAllowed,
-        privateCoachingAllowed: !approvalRequired && privateProcessingAllowed,
-        privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+        ...guestContext,
         recipientId: catalog.data?.recipientId ?? recipientId,
         sportId: sport.id,
         matchId: effectiveMatchId || null,
@@ -416,28 +430,16 @@ function FeedbackSubmissionFields({
         ...(selectedReviewer && !catalog.data?.assignedReviewer
           ? { assignedReviewerId: selectedReviewer.id }
           : {}),
-        ...(guest || (token && approvalRequired)
-          ? {
-              guestName: guest
-                ? assignedReviewer
-                  ? undefined
-                  : guestName.trim() || undefined
-                : user.data!.me.username,
-              token,
-            }
-          : {}),
+        ...(token ? {token}:{}),
       };
       if (batchRequest) {
         const request = {
           token: token!,
-          asGuest: guest,
+          ...(excludedMatches.length?{selectedMatchIds:requestMatches.map(m=>m.id)}:{}),
+          ...guestContext,
           reviews: requestReviews(values),
           assignedReviewerId: selectedReviewer?.id,
-          guestName: guest
-            ? assignedReviewer
-              ? undefined
-              : guestName.trim() || undefined
-            : user.data!.me.username,
+
         };
         // One ID per reviewer session: an ambiguous network retry must never
         // create another batch, even if the form was edited after the error.
@@ -448,21 +450,28 @@ function FeedbackSubmissionFields({
         );
       }
       return gql(
-        guest || (token && approvalRequired)
+        token
           ? `mutation GuestFeedback($input:SubmitGuestFeedbackInput!){submitGuestFeedback(input:$input){id privacyWithdrawalToken}}`
           : `mutation SubmitFeedback($input:SubmitFeedbackInput!){submitFeedback(input:$input){id}}`,
         { input },
       );
     },
     onSuccess: () => {
+      client.invalidateQueries({queryKey:["personal-match-feedback"]});
+      client.invalidateQueries({queryKey:["my-match-feedback-conflicts"]});
       client.invalidateQueries({ queryKey: ["feedback"] });
       client.invalidateQueries({ queryKey: ["submitted-feedback"] });
       client.invalidateQueries({ queryKey: ["summary"] });
+      client.invalidateQueries({queryKey:["performance-trends"]});
+      client.invalidateQueries({queryKey:["performance-trends-preview"]});
     },
     onError: () => {
       lockedSubmission.current = false;
     },
   });
+  const submissionScope=JSON.stringify([guest,displayedReviewer?.id,catalog.data?.recipientId??recipientId,selectedScopeIds]);
+  const resetSubmission=mutation.reset;
+  useEffect(()=>{resetSubmission();},[submissionScope,resetSubmission]);
   const draftValues = useWatch({ control: form.control });
   const dirty =
     !mutation.isSuccess &&
@@ -483,8 +492,9 @@ function FeedbackSubmissionFields({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  function submit(values: z.infer<typeof feedbackSchema>) {
+  function submit(values: z.infer<typeof feedbackSchema>, ai = false) {
     if (lockedSubmission.current || !review) return;
+    if(selectedConflicts.length||conflictWaiting||batchRequest&&!requestMatches.length){setValidationError("Choose available matches or view your existing review.");return;}
     if (!giverValid) {
       setValidationError(
         "Select a registered feedback giver, or choose Guest.",
@@ -530,6 +540,12 @@ function FeedbackSubmissionFields({
       setValidationError("Rate at least one category from 1 to 5.");
       return;
     }
+    const action=ai?"SUBMIT_WITH_AI_COACHING":"SUBMIT_FEEDBACK";
+    if(requestSubmission.current && guestAction.current!==action) {
+      setValidationError("Retry with the same submission action, or refresh after checking whether the review was saved.");return;
+    }
+    guestAction.current=action;
+    guestProof.current ??= catalog.data?.guestSubmissionNotice?.authorizationToken??null;
     setValidationError("");
     lockedSubmission.current = true;
     mutation.mutate(values);
@@ -556,6 +572,8 @@ function FeedbackSubmissionFields({
   }
   function resetReview(keepMode: boolean) {
     form.reset();
+    guestProof.current=null;guestAction.current="SUBMIT_FEEDBACK";
+    setExcludedMatches([]);
     setSelectedReviewer(null);
     setGiverType(keepMode ? "guest" : null);
     setEditingReviewer(false);
@@ -673,9 +691,11 @@ function FeedbackSubmissionFields({
           onSubmit={(event) => {
             event.preventDefault();
             if (review || displayMode === "quick")
-              void form.handleSubmit(submit)(event);
+              void form.handleSubmit((values)=>submit(values))(event);
           }}
         >
+          {(selectedConflicts.length>0||(mutation.error instanceof ApiError&&mutation.error.details?.conflicts?.length))&&<section role="alert" className="panel mb-4 space-y-3"><h2>Already reviewed</h2><p>You've already submitted feedback for this player in these matches. View your existing review instead.</p>{(selectedConflicts.length?selectedConflicts:(mutation.error as ApiError).details?.conflicts??[]).map(c=><p key={c.matchId}>{c.description|| (c.playedAt?new Date(c.playedAt).toLocaleString():`Match ${c.matchId}`)} {c.canView&&c.feedbackId&&<Link className="underline text-primary" href={`/feedback/${c.feedbackId}`}>View existing review</Link>}</p>)}{batchRequest&&selectedConflicts.length===requestMatches.length&&<p>All matches in this request have already been reviewed. View your existing reviews above.</p>}{batchRequest&&selectedConflicts.length>0&&selectedConflicts.length<requestMatches.length&&<Button type="button" variant="outline" onClick={()=>{setExcludedMatches(old=>[...new Set([...old,...selectedConflicts.map(c=>c.matchId)])]);setMatchIndex(0);setValidationError("");}}>Deselect already reviewed matches</Button>}</section>}
+          {batchRequest&&!requestMatches.length&&<p role="alert">All selected matches have already been reviewed. Request a new link for other matches.</p>}
           <fieldset
             disabled={mutation.isPending}
             className="feedback-layout min-w-0"
@@ -725,6 +745,7 @@ function FeedbackSubmissionFields({
                     ) : (
                       <div className="mt-4">
                         <MatchSelector
+                          reviewedMatchIds={checkingOwnReviewer?(duplicateCheck.data?.myMatchFeedbackConflicts??[]).map(c=>c.matchId):[]}
                           matches={registered ? available : []}
                           value={selected}
                           onChange={setSelected}
@@ -764,15 +785,14 @@ function FeedbackSubmissionFields({
                     type="button"
                     variant="outline"
                     aria-pressed={giverMode === "guest"}
-                    disabled={!!lockedReviewer || registered}
+                    disabled={!!lockedReviewer || mutation.isPending || !!requestSubmission.current}
                     title={
                       lockedReviewer
                         ? "The invitation fixes the feedback giver."
-                        : registered
-                          ? "Your signed-in identity is verified."
-                          : undefined
+                        : undefined
                     }
                     onClick={() => {
+                      guestProof.current=null;guestAction.current="SUBMIT_FEEDBACK";
                       setGiverType("guest");
                       setSelectedReviewer(null);
                       setEditingReviewer(false);
@@ -784,8 +804,8 @@ function FeedbackSubmissionFields({
                     type="button"
                     variant="outline"
                     aria-pressed={giverMode === "registered"}
-                    disabled={!!lockedReviewer || guestSession}
-                    onClick={() => setGiverType("registered")}
+                    disabled={!!lockedReviewer || guestSession || mutation.isPending || !!requestSubmission.current}
+                    onClick={() => {setGiverType("registered");form.setValue("guestName", "");guestProof.current=null;guestAction.current="SUBMIT_FEEDBACK";}}
                   >
                     Registered User
                   </Button>
@@ -832,6 +852,7 @@ function FeedbackSubmissionFields({
                       forFeedback
                       token={token}
                       onChange={(member) => {
+                        form.setValue("guestName", "");guestProof.current=null;
                         setSelectedReviewer(member);
                         setEditingReviewer(!member);
                       }}
@@ -1073,12 +1094,9 @@ function FeedbackSubmissionFields({
                         {form.formState.errors.overallComment.message}
                       </p>
                     )}
-                    <FeedbackPrivacyNotice assigned={approvalRequired}>
-                      {!approvalRequired && <label className="flex items-start gap-3 text-sm font-normal">
-                        <input type="checkbox" {...form.register("privateProcessingAllowed")} />
-                        <span>Allow private performance analytics and AI coaching, including processing by OpenAI. Optional; feedback can be submitted without this.</span>
-                      </label>}
-                    </FeedbackPrivacyNotice>
+                    {guest ? <GuestSubmissionDisclosure text={catalog.data?.guestSubmissionNotice?.text} delegated={registered || catalog.data?.guestSubmissionNotice?.context === "DELEGATED"} /> : (
+                      <p className="subtle text-sm">{displayedReviewer?.id === user.data?.me.id ? <>Your feedback is handled according to your saved BVBTips privacy settings. <Link href="/account#feedback-privacy" className="underline">Manage Feedback &amp; Privacy settings</Link>.</> : "The selected reviewer’s saved BVBTips privacy settings apply when they approve this feedback. This form does not change their preferences."}</p>
+                    )}
                     {!valuesToSend.length && (
                       <p role="status" className="feedback-inline-error">
                         Rate at least one category before submitting feedback.
@@ -1114,7 +1132,7 @@ function FeedbackSubmissionFields({
                         type="submit"
                         className="feedback-primary"
                         disabled={
-                          mutation.isPending ||
+                          mutation.isPending || selectedConflicts.length>0 || conflictWaiting || batchRequest&&!requestMatches.length ||
                           ownReview ||
                           !chosenValid ||
                           !giverValid ||
@@ -1130,6 +1148,7 @@ function FeedbackSubmissionFields({
                           </>
                         )}
                       </Button>
+                      {guest && catalog.data?.guestSubmissionNotice?.aiActionAvailable && !registered && <Button type="button" variant="outline" className="w-full whitespace-normal" disabled={mutation.isPending || !chosenValid || !giverValid || !valuesToSend.length} onClick={()=>void form.handleSubmit((values)=>submit(values,true))()}>Submit with AI coaching (18+)</Button>}
                     </div>
                   </section>
                 ) : displayMode === "quick" ? (

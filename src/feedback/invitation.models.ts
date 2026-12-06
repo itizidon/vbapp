@@ -22,7 +22,18 @@ export class InvitedMatchModel {
   @Field(() => [String]) unassignedPlayers!: string[];
 }
 @ObjectType()
+export class GuestSubmissionNoticeModel {
+ @Field() version!:string;
+ @Field() termsVersion!:string;
+ @Field() text!:string;
+ @Field() authorizationToken!:string;
+ @Field() aiActionAvailable!:boolean;
+ @Field() context!:string;
+}
+@ObjectType()
 export class FeedbackInvitationModel {
+ @Field(()=>GuestSubmissionNoticeModel,{nullable:true}) guestSubmissionNotice?:GuestSubmissionNoticeModel;
+
   @Field() guestSession!: boolean;
   @Field(() => FeedbackReviewMode) reviewMode!: FeedbackReviewMode;
   @Field(() => [InvitedMatchModel]) matches!: InvitedMatchModel[];

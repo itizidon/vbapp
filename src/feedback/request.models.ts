@@ -12,10 +12,11 @@ import {
   ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";
-import { RatingInput } from "../common/inputs";
+import { GuestSubmissionContextInput, RatingInput } from "../common/inputs";
 registerEnumType(FeedbackReviewMode, { name: "FeedbackReviewMode" });
 @InputType()
 export class MatchReviewInput {
+  @Field({nullable:true}) @IsOptional() @IsBoolean() authorCommentSharingAllowed?:boolean;
   @Field({ nullable: true })
   @IsOptional()
   @IsBoolean()
@@ -49,19 +50,15 @@ export class MatchReviewInput {
   @Field({ nullable: true }) @IsOptional() evidenceAllowed?: boolean;
 }
 @InputType()
-export class SubmitFeedbackRequestInput {
-  @Field({ nullable: true }) @IsOptional() @IsBoolean() asGuest?: boolean;
+export class SubmitFeedbackRequestInput extends GuestSubmissionContextInput {
+ @Field(()=>[ID],{nullable:true}) @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(20) @IsUUID("all",{each:true}) selectedMatchIds?:string[];
   @Field() @IsString() @Length(1, 8192) token!: string;
   @Field(() => ID) @IsUUID() submissionId!: string;
   @Field(() => ID, { nullable: true })
   @IsOptional()
   @IsClerkUserId()
   assignedReviewerId?: string;
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @Length(0, 100)
-  guestName?: string;
+
   @Field(() => [MatchReviewInput])
   @ArrayMinSize(1)
   @ArrayMaxSize(20)

@@ -261,13 +261,15 @@ const url = process.env.TEST_DATABASE_URL;
     expect(
       rows.find((r) => r.matchId === ids[1])!.ratings[0].rating.toNumber(),
     ).toBe(3.5);
+    // Combined scoring is a separate logical review, so use fresh matches for this author.
+    const combinedIds=await Promise.all([0,1].map(async()=> (await db.match.create({data:{createdById:recipient,sportId,status:'COMPLETED',participants:{create:{userId:recipient}}}})).id));
     const combined = await service.invite(
       recipient,
       recipient,
       sportId,
       undefined,
       reviewer,
-      ids,
+      combinedIds,
       "COMBINED_MATCHES",
     );
     const request = {

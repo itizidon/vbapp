@@ -1,3 +1,8 @@
+import {assertReviewAvailable,reviewConflicts,isMatchClaimConflict,matchScope} from "./match-identity";
+import {bulkPendingDecisions} from "../common/bulk-decisions";
+import { GUEST_NOTICE_VERSION, GUEST_TERMS_VERSION, GUEST_NOTICE_TEXT, GuestAuthorization, guestPurpose } from "./guest-authorization";
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
+import { PRIVACY_NOTICE_VERSION } from "./privacy";
 import { ClerkUserService } from "../auth/clerk/users";
 import { privatePlayer, isClerkUserId } from "../auth/clerk/metadata";
 import {
@@ -18,7 +23,7 @@ import {
 import { dateRangeBounds } from "../common/date-range";
 import { JwtService } from "@nestjs/jwt";
 import { Prisma, FeedbackStatus, FeedbackReviewMode } from "@prisma/client";
-import { randomBytes, createHash } from "crypto";
+import { randomBytes, randomUUID, createHash } from "crypto";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   SubmitFeedbackInput,
@@ -165,8 +170,27 @@ export class FeedbackService {
       )
       .map((p) => ({ id: p.id, username: p.username }));
   }
+  async guestSharingAvailable(actor:string, id:string) {
+    if(!isUUID(id)) return false;
+    const f=await this.db.feedback.findUnique({where:{id},include:{analysisJob:true,associatedMatches:true}});
+    return !!f && f.recipientId===actor && !f.reviewerId && f.status==="PUBLISHED" && !f.rejectedAt
+      && !f.recipientSharingAuthorizedAt && guestPurpose(f.guestSubmissionAuthorization,"MATCH_COMMENTS")
+      && (!!f.matchId || f.associatedMatches.length>0) && ["ALLOW","UNASSESSED"].includes(f.analysisJob?.moderation??"UNASSESSED")
+      && await new FeedbackPrivacyPolicyService(this.db,this.users).allows(actor,"showApprovedFeedback");
+  }
+  async approveGuestSharing(actor:string,id:string) {
+    if(!await this.guestSharingAvailable(actor,id)) throw new ForbiddenException("Guest comment sharing is unavailable. Review your Feedback & Privacy settings and this feedback’s authorization.");
+    return this.db.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM "Feedback" WHERE id=${id}::uuid FOR UPDATE`;
+      const f=await tx.feedback.findUniqueOrThrow({where:{id},include:{analysisJob:true}});
+      if(f.recipientId!==actor || f.reviewerId || f.status!=="PUBLISHED" || f.rejectedAt || !guestPurpose(f.guestSubmissionAuthorization,"MATCH_COMMENTS") || !["ALLOW","UNASSESSED"].includes(f.analysisJob?.moderation??"UNASSESSED")) throw new ForbiddenException("Guest comment sharing is unavailable");
+      await tx.feedbackPrivacyEvent.create({data:{feedbackId:id,purpose:"GUEST_COMMENT_DISPLAY_APPROVAL",allowed:true,noticeVersion:GUEST_NOTICE_VERSION,actorId:actor,actorRole:"RECIPIENT"}});
+      return tx.feedback.update({where:{id},data:{recipientSharingAuthorizedAt:new Date()}});
+    });
+  }
+  conflicts(actor:string,recipientId:string,ids:string[]){return reviewConflicts(this.db,actor,recipientId,ids);}
   async submit(reviewerId: string, input: SubmitFeedbackInput) {
-    return this.create(input, { reviewerId });
+    return this.create(input, input.asGuest ? {submittedById:reviewerId,guestName:input.guestName?.trim()||"Guest reviewer"} : { reviewerId });
   }
   private async verifyInvitation(
     token: string,
@@ -251,7 +275,26 @@ export class FeedbackService {
       throw new UnauthorizedException("Invalid or expired guest invitation");
     }
   }
-  async invitation(token: string) {
+  async guestAuthorization(input:{guestNoticeToken?:string;guestSubmissionAction?:string}, actor:string|undefined, token?:string):Promise<GuestAuthorization> {
+    const now=new Date().toISOString();
+    let claims:any=null;
+    if(input.guestNoticeToken) {
+      try { claims=await this.jwt.verifyAsync(input.guestNoticeToken); } catch { /* Routine private submission is still available. */ }
+    }
+    const valid=!!claims && !!token && claims.kind==="guest-submission-notice" && claims.scope===this.tokenHash(token)
+      && claims.actorId===(actor??null) && claims.noticeVersion===GUEST_NOTICE_VERSION && claims.termsVersion===GUEST_TERMS_VERSION
+      && typeof claims.servedAt==="string" && claims.servedAt<=now;
+    const explicit=input.guestSubmissionAction==="SUBMIT_WITH_AI_COACHING";
+    if(input.guestSubmissionAction && !["SUBMIT_FEEDBACK","SUBMIT_WITH_AI_COACHING"].includes(input.guestSubmissionAction))
+      throw new BadRequestException("Unknown guest submission action");
+    if(explicit && (!valid || !!actor)) throw new BadRequestException("Optional guest AI requires the guest to open a fresh invitation while signed out and choose Submit with AI coaching (18+). Ordinary submission is still available.");
+    const direct=valid&&!actor;
+    return {version:1,method:actor?"DELEGATED_GUEST":direct?"DIRECT_GUEST_FORM":"UNVERIFIED_LEGACY_FORM",
+      noticeId:valid?claims.noticeId:null,noticeVersion:valid?GUEST_NOTICE_VERSION:null,termsVersion:valid?GUEST_TERMS_VERSION:null,
+      noticeServedAt:valid?claims.servedAt:null,acknowledgedAt:direct?now:null,aiAuthorizedAt:explicit?now:null,adultAttested:explicit,
+      purposes:direct?["STORAGE","PRIVATE_ANALYTICS","MATCH_COMMENTS",...(explicit?["EXTERNAL_AI_COACHING" as const]:[])]:["STORAGE"]};
+  }
+  async invitation(token: string, actor?:string) {
     const payload = await this.verifyInvitation(token);
     const recipient = await this.users.getUserById(payload.recipientId);
     if (!recipient) throw new NotFoundException("Player not found");
@@ -280,6 +323,7 @@ export class FeedbackService {
               teamNumber: true,
               score: true,
               participants: {
+                where: { status: "ACCEPTED" },
                 select: {
                   guestName: true,
                   userId: true,
@@ -288,7 +332,7 @@ export class FeedbackService {
             },
           },
           participants: {
-            where: { teamId: null },
+            where: { teamId: null, status: "ACCEPTED" },
             select: { guestName: true, userId: true },
           },
         },
@@ -325,6 +369,9 @@ export class FeedbackService {
         )
       : [];
     return {
+      guestSubmissionNotice: payload.assignedReviewerId?null:{version:GUEST_NOTICE_VERSION,termsVersion:GUEST_TERMS_VERSION,text:GUEST_NOTICE_TEXT,
+        context:actor?"DELEGATED":"DIRECT_GUEST",aiActionAvailable:!actor,
+        authorizationToken:await this.jwt.signAsync({kind:"guest-submission-notice",noticeId:randomUUID(),noticeVersion:GUEST_NOTICE_VERSION,termsVersion:GUEST_TERMS_VERSION,servedAt:new Date().toISOString(),scope:this.tokenHash(token),actorId:actor??null},{expiresIn:Math.max(1,Math.min(1800,payload.exp-Math.floor(Date.now()/1000)))})},
       guestSession: !!payload.guestSession,
       reviewMode: payload.reviewMode ?? FeedbackReviewMode.INDIVIDUAL_MATCHES,
       matches: requestMatches,
@@ -348,8 +395,13 @@ export class FeedbackService {
       (payload.matchId ?? null) !== (input.matchId ?? null)
     )
       throw new UnauthorizedException("Invitation does not match submission");
+    if(payload.guestSession && (input.asGuest===false || input.assignedReviewerId))
+      throw new ForbiddenException("This session is for an unverified guest review only");
+    if(input.asGuest===false && !submittedById && !payload.assignedReviewerId && !input.assignedReviewerId)
+      throw new UnauthorizedException("Sign in to submit as a registered reviewer");
     return this.privacy.guestReceipt(
       await this.create(input, {
+        reviewerId:input.asGuest===false?submittedById:undefined,
         linkToken: input.token,
         submittedById,
         guestName: input.guestName?.trim() || "Guest reviewer",
@@ -368,6 +420,7 @@ export class FeedbackService {
       linkToken?: string;
       submittedById?: string;
       batch?: boolean;
+      selectedMatchIds?: string[];
       submissionId?: string;
     },
     transaction?: Prisma.TransactionClient,
@@ -410,6 +463,10 @@ export class FeedbackService {
       const assignedReviewerId =
         invitation?.assignedReviewerId ?? input.assignedReviewerId;
       const approvalRequired = !!assignedReviewerId;
+      const scopedMatches=identity.batch ? invitation?.reviewMode===FeedbackReviewMode.COMBINED_MATCHES ? (identity.selectedMatchIds??invitation.matchIds??[]) : input.matchId?[input.matchId]:[] : input.matchId?[input.matchId]:[];
+      const reviewerKey=assignedReviewerId||identity.reviewerId ? `registered:${assignedReviewerId??identity.reviewerId}` : invitation?.guestSession ? `guest-session:${invitation.nonce}` : undefined;
+      await assertReviewAvailable(tx,reviewerKey,input.recipientId,scopedMatches,identity.submittedById??identity.reviewerId);
+
       if (
         assignedReviewerId &&
         (!isClerkUserId(assignedReviewerId) ||
@@ -493,11 +550,18 @@ export class FeedbackService {
           sportId: input.sportId,
           matchId: input.matchId,
           overallComment: input.overallComment,
-          ...privacyGrant(input, !approvalRequired),
+          ...privacyGrant(identity.reviewerId && !approvalRequired ? {
+            privateAnalyticsAllowed:true,
+            privateCoachingAllowed:await new FeedbackPrivacyPolicyService(this.db,this.users).allows(identity.reviewerId,"allowAiAnalysisOfWrittenFeedback"),
+            privacyNoticeVersion:PRIVACY_NOTICE_VERSION,
+          } : {}, !approvalRequired),
+          ...(!identity.reviewerId && !approvalRequired ? {guestSubmissionAuthorization:{...await this.guestAuthorization(input,identity.submittedById,identity.linkToken),...(invitation?.guestSession?{reviewSessionId:invitation.nonce}:{})}} : {}),
+          // Existing authored-public grants are preserved; the account settings have no authored-public permission.
+          authorCommentSharingAllowed:false,
           analyticsAllowed: input.analyticsAllowed ?? false,
           evidenceAllowed: input.evidenceAllowed ?? false,
           reviewerId: assignedReviewerId ?? identity.reviewerId,
-          guestName: identity.guestName,
+          guestName: assignedReviewerId || identity.reviewerId ? undefined : identity.guestName,
           guestInviteNonce: identity.nonce,
           guestInviteExpiresAt: identity.expiresAt,
           feedbackLinkId,
@@ -570,7 +634,11 @@ export class FeedbackService {
         },
       });
     };
-    return transaction ? work(transaction) : ratingTransaction(this.db, work);
+    if(transaction)return work(transaction);
+    try{return await ratingTransaction(this.db, work);}catch(error){
+      if(isMatchClaimConflict(error))await assertReviewAvailable(this.db,input.assignedReviewerId||identity.reviewerId?`registered:${input.assignedReviewerId??identity.reviewerId}`:undefined,input.recipientId,input.matchId?[input.matchId]:[],identity.submittedById??identity.reviewerId);
+      throw error;
+    }
   }
   private async validateRequestMatches(
     tx: Prisma.TransactionClient | PrismaService,
@@ -583,7 +651,7 @@ export class FeedbackService {
       where: {
         id: { in: ids },
         sportId,
-        participants: { some: { userId: recipientId } },
+        participants: { some: { userId: recipientId, status: "ACCEPTED" } },
       },
       select: { id: true },
     });
@@ -601,17 +669,17 @@ export class FeedbackService {
       where: {
         id: { in: ids },
         sportId,
-        participants: { some: { userId: recipientId } },
+        participants: { some: { userId: recipientId, status: "ACCEPTED" } },
       },
       include: {
         teams: {
           orderBy: { teamNumber: "asc" },
           include: {
-            participants: { include: {} },
+            participants: { where: { status: "ACCEPTED" }, include: {} },
           },
         },
         participants: {
-          where: { teamId: null },
+          where: { teamId: null, status: "ACCEPTED" },
           include: {},
         },
       },
@@ -695,9 +763,13 @@ export class FeedbackService {
     input: SubmitFeedbackRequestInput,
     submittedById?: string,
   ) {
-    const rows = await ratingTransaction(this.db, async (tx) => {
+    let reservation: {key?:string; recipient:string; ids:string[]} | undefined;
+    let rows;
+    try { rows = await ratingTransaction(this.db, async (tx) => {
       const invitation = await this.verifyInvitation(input.token, tx);
-      const ids = invitation.matchIds ?? [];
+      const authorizedIds=invitation.matchIds??[];
+      const ids=input.selectedMatchIds??authorizedIds;
+      if(!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!authorizedIds.includes(id)))throw new BadRequestException("Select a nonempty subset of the invited matches");
       if (!invitation.linkId || !ids.length)
         throw new BadRequestException(
           "Use the original submission flow for this invitation",
@@ -743,7 +815,7 @@ export class FeedbackService {
         );
       const assigned =
         invitation.assignedReviewerId ?? input.assignedReviewerId;
-      if (input.asGuest === false && !submittedById)
+      if (input.asGuest === false && !submittedById && !assigned)
         throw new UnauthorizedException(
           "Sign in to submit as a registered reviewer",
         );
@@ -783,6 +855,8 @@ export class FeedbackService {
           );
         return previous.feedback;
       }
+      reservation={key:assigned||reviewerId?`registered:${assigned??reviewerId}`:invitation.guestSession?`guest-session:${invitation.nonce}`:undefined,recipient:invitation.recipientId,ids};
+      await assertReviewAvailable(tx,assigned||reviewerId?`registered:${assigned??reviewerId}`:invitation.guestSession?`guest-session:${invitation.nonce}`:undefined,invitation.recipientId,ids,submittedById);
       await this.validateRequestMatches(
         tx,
         invitation.recipientId,
@@ -804,6 +878,8 @@ export class FeedbackService {
         const record = await this.create(
           {
             ...review,
+            guestNoticeToken:input.guestNoticeToken,
+            guestSubmissionAction:input.guestSubmissionAction,
             matchId: id ?? undefined,
             recipientId: invitation.recipientId,
             sportId: invitation.sportId,
@@ -819,6 +895,7 @@ export class FeedbackService {
             nonce: invitation.nonce,
             expiresAt: new Date(invitation.exp * 1000),
             batch: true,
+            selectedMatchIds:ids,
             submissionId: batch.id,
           },
           tx,
@@ -844,7 +921,11 @@ export class FeedbackService {
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       });
-    });
+    }); } catch(error) {
+      // A direct database writer can race the preflight; translate only after the failed transaction rolls back.
+      if(isMatchClaimConflict(error)&&reservation)await assertReviewAvailable(this.db,reservation.key,reservation.recipient,reservation.ids,submittedById);
+      throw error;
+    }
     return Promise.all(rows.map((row) => this.privacy.guestReceipt(row)));
   }
   private async validateMatch(
@@ -864,7 +945,10 @@ export class FeedbackService {
     const match = await tx.match.findUnique({
       where: { id: matchId },
       include: {
-        participants: { where: { userId: recipientId }, select: { id: true } },
+        participants: {
+          where: { userId: recipientId, status: "ACCEPTED" },
+          select: { id: true },
+        },
       },
     });
     if (!match) throw new NotFoundException("Match not found");
@@ -1059,7 +1143,17 @@ export class FeedbackService {
       nextCursor: hasMore ? items[items.length - 1].id : null,
     };
   }
+  bulkDecide(actor:string,ids:string[],approve:boolean) {
+    return bulkPendingDecisions(ids,approve?"PUBLISHED":"REJECTED",async id=>{
+      const row=await this.db.feedback.findUnique({where:{id},select:{reviewerId:true,approvalRequired:true,status:true}});
+      return row?{owned:row.reviewerId===actor && row.approvalRequired,status:row.status}:null;
+    },id=>this.decide(actor,id,approve));
+  }
   async decide(actor: string, id: string, approve: boolean, reason?: string) {
+    const policy = new FeedbackPrivacyPolicyService(this.db, this.users);
+    const authorAi =
+      approve &&
+      (await policy.allows(actor, "allowAiAnalysisOfWrittenFeedback"));
     if (reason && reason.length > 1000)
       throw new BadRequestException("Rejection reason is too long");
     return ratingTransaction(this.db, async (tx) => {
@@ -1097,8 +1191,7 @@ export class FeedbackService {
                     (row) => row.matchId === feedback.matchId,
                   ) || feedback.associatedMatches.length > 0
                 : feedback.matchId !== null ||
-                  link.requestMatches.length !==
-                    feedback.associatedMatches.length ||
+                  feedback.associatedMatches.length === 0 ||
                   feedback.associatedMatches.some(
                     (row) =>
                       !link.requestMatches.some(
@@ -1146,10 +1239,46 @@ export class FeedbackService {
             "The recipient’s internal ratings must be initialized before approval",
           );
       }
-      await tx.feedback.update({
+      const purposeEvents = approve
+        ? await tx.feedbackPrivacyEvent.findMany({
+            where: {
+              feedbackId: id,
+              actorId: actor,
+              purpose: { in: ["PRIVATE_ANALYTICS", "PRIVATE_COACHING"] },
+            },
+            orderBy: { occurredAt: "desc" },
+          })
+        : [];
+      const denied = (purpose: string) =>
+        purposeEvents.find((e) => e.purpose === purpose)?.allowed === false;
+      const decided = await tx.feedback.update({
         where: { id },
         data: approve
-          ? { status: "PUBLISHED", approvedAt: new Date(), approvedById: actor }
+          ? {
+              status: "PUBLISHED",
+              approvedAt: new Date(),
+              approvedById: actor,
+              ...(!denied("PRIVATE_ANALYTICS")
+                ? {
+                    privateAnalyticsAllowed: true,
+                    privateAnalyticsConsentAt: new Date(),
+                  }
+                : {}),
+              privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+              ...(authorAi && !denied("PRIVATE_COACHING")
+                ? {
+                    privateCoachingAllowed: true,
+                    privateCoachingConsentAt: new Date(),
+                  }
+                : {}),
+              ...(feedback.authorCommentSharingAllowed &&
+              (await policy.allows(
+                feedback.recipientId,
+                "showApprovedFeedback",
+              ))
+                ? { recipientSharingAuthorizedAt: new Date() }
+                : {}),
+            }
           : {
               status: "REJECTED",
               rejectedAt: new Date(),
@@ -1157,6 +1286,14 @@ export class FeedbackService {
               rejectionReason: reason?.trim() || null,
             },
       });
+      if (approve)
+        await privacyEvents(
+          tx,
+          decided,
+          actor,
+          "REGISTERED_APPROVAL",
+          feedback,
+        );
       if (approve) await this.internal.syncFeedback(tx, id);
       return tx.feedback.findUniqueOrThrow({
         where: { id },
@@ -1203,7 +1340,15 @@ export class FeedbackService {
           "Rejection is only available for assigned feedback",
         );
       const { id, ratings, ...data } = input;
-      await tx.feedback.update({ where: { id }, data });
+      await tx.feedback.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(input.overallComment !== undefined || ratings !== undefined
+            ? { recipientSharingAuthorizedAt: null }
+            : {}),
+        },
+      });
       if (ratings) {
         if (new Set(ratings.map((r) => r.skillId)).size !== ratings.length)
           throw new BadRequestException("Duplicate skill rating");
@@ -1296,6 +1441,19 @@ export class FeedbackService {
       });
     });
   }
+  async personalMatchPage(actor:string,matchId:string,direction:string,cursor?:string){
+    if(!isUUID(matchId)||!['RECEIVED','GIVEN'].includes(direction)||cursor&&!isUUID(cursor))throw new BadRequestException("Invalid match feedback page");
+    const where:Prisma.FeedbackWhereInput={status:{not:"DELETED"},AND:[
+      {OR:[{matchId},{associatedMatches:{some:{matchId}}}]},
+      direction==="RECEIVED"?{recipientId:actor,OR:[{approvalRequired:false},{status:"PUBLISHED"}]}:{reviewerId:actor,OR:[{approvalRequired:false},{submittedById:actor},{approvedById:actor}]},
+    ]};
+    const [totalCount,rows]=await this.db.$transaction(async tx=>{
+      if(cursor&&!await tx.feedback.findFirst({where:{...where,id:cursor},select:{id:true}}))throw new BadRequestException("Invalid page cursor");
+      return Promise.all([tx.feedback.count({where}),tx.feedback.findMany({where,include:{ratings:true,reviewerSkillSnapshots:true,match:{select:{id:true,playedAt:true,description:true}},associatedMatches:{include:{match:{select:{id:true,playedAt:true,description:true}}}}},orderBy:[{createdAt:"desc"},{id:"desc"}],take:11,...(cursor?{cursor:{id:cursor},skip:1}:{})})]);
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+    const names=await this.users.getUsersByIds([...new Set(rows.flatMap(r=>[r.recipientId,...(r.reviewerId?[r.reviewerId]:[])]))]);
+    return {totalCount,nextCursor:rows.length>10?rows[9].id:null,items:rows.slice(0,10).map(r=>({...this.privateView(r,actor),recipientUsername:names.get(r.recipientId)?.username??"Deleted player",reviewerUsername:r.reviewerId?names.get(r.reviewerId)?.username??"Deleted player":null}))};
+  }
   async get(actor: string, id: string) {
     const f = await this.db.feedback.findUnique({
       where: { id },
@@ -1319,7 +1477,8 @@ export class FeedbackService {
       throw new ForbiddenException();
     if (actor !== f.recipientId && actor !== f.reviewerId)
       throw new ForbiddenException();
-    return this.privateView(f, actor);
+    const names=await this.users.getUsersByIds([f.recipientId,...(f.reviewerId?[f.reviewerId]:[])]);
+    return {...this.privateView(f, actor),recipientUsername:names.get(f.recipientId)?.username??"Deleted player",reviewerUsername:f.reviewerId?names.get(f.reviewerId)?.username??"Deleted player":null};
   }
   received(
     actor: string,
@@ -1397,7 +1556,8 @@ export class FeedbackService {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    return rows.map((r) => this.privateView(r, actor));
+    const names=await this.users.getUsersByIds([...new Set(rows.flatMap(r=>[r.recipientId,...(r.reviewerId?[r.reviewerId]:[])]))]);
+    return rows.map(r=>({...this.privateView(r,actor),recipientUsername:names.get(r.recipientId)?.username??"Deleted player",reviewerUsername:r.reviewerId?names.get(r.reviewerId)?.username??"Deleted player":null}));
   }
   private privateView<
     T extends {

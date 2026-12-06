@@ -72,6 +72,8 @@ export function CreateMatchDialog() {
         queryKey: ["matches"],
         refetchType: "none",
       });
+      void client.invalidateQueries({queryKey:["performance-trends"],refetchType:"none"});
+      void client.invalidateQueries({queryKey:["performance-trends-preview"],refetchType:"none"});
       startTransition(() => router.push(`/matches/${match.id}`));
     },
     onError: () => {

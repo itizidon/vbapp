@@ -68,7 +68,7 @@ it("scopes career statistics and internal rating average to the signed-in player
     expect.objectContaining({
       where: expect.objectContaining({
         status: "COMPLETED",
-        participants: { some: { userId: "owner", teamId: { not: null } } },
+        participants: { some: { userId: "owner", status: "ACCEPTED", teamId: { not: null } } },
       }),
     }),
   );

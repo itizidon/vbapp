@@ -8,9 +8,15 @@ export function privateAnalyticsWhere(
   return {
     recipientId,
     status: "PUBLISHED",
-    privateAnalyticsAllowed: true,
-    privateAnalyticsConsentAt: { not: null },
-    privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+    OR:[{privateAnalyticsAllowed:true,privateAnalyticsConsentAt:{not:null},privacyNoticeVersion:PRIVACY_NOTICE_VERSION,
+      OR:[{reviewerId:{not:null}},{guestSubmissionAuthorization:{equals:Prisma.DbNull}}]},
+      {reviewerId:null,AND:[
+        {guestSubmissionAuthorization:{path:["version"],equals:1}},
+        {guestSubmissionAuthorization:{path:["method"],equals:"DIRECT_GUEST_FORM"}},
+        {guestSubmissionAuthorization:{path:["noticeVersion"],equals:"guest-feedback-v2"}},
+        {guestSubmissionAuthorization:{path:["termsVersion"],equals:"feedback-submission-v1"}},
+        {guestSubmissionAuthorization:{path:["purposes"],array_contains:["PRIVATE_ANALYTICS"]}},
+      ]}],
     sport: { slug: { in: ["volleyball", "beach-volleyball"] } },
     AND: [
       {

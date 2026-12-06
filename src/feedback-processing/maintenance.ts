@@ -1,3 +1,4 @@
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import {isClerkUserId}from"../auth/clerk/metadata";
 import { feedbackTrust } from "../feedback/eligibility";
 import { readFileSync } from "node:fs";
@@ -250,7 +251,7 @@ export async function inventory(
   >(Prisma.sql`
     SELECT count(*)::int AS total,
      count(*) FILTER(WHERE f."approvalRequired" AND f."approvedAt" IS NULL)::int AS "awaitingApproval",
-     count(*) FILTER(WHERE NOT f."privateAnalyticsAllowed" OR NOT f."privateCoachingAllowed" OR f."privacyNoticeVersion" IS DISTINCT FROM 'feedback-privacy-v1')::int AS "withoutNewPrivatePermission",
+     count(*) FILTER(WHERE NOT (guest_feedback_purpose(f,'EXTERNAL_AI_COACHING') OR ((f."reviewerId" IS NOT NULL OR f."guestSubmissionAuthorization" IS NULL) AND f."privateAnalyticsAllowed" AND f."privateCoachingAllowed" AND f."privacyNoticeVersion"='feedback-privacy-v1')))::int AS "withoutNewPrivatePermission",
      count(*) FILTER(WHERE f."analyticsAllowed" AND f."evidenceAllowed")::int AS "legacyBothTrue",
      count(*) FILTER(WHERE f."publicAnalyticsAllowed")::int AS "publicOptIns"
     FROM "Feedback" f WHERE ${scope(o, before)}`);
@@ -313,6 +314,7 @@ export async function enqueueHistorical(
           where: { id },
           include: { ratings: true, analysisJob: true },
         });
+        if(!(await new FeedbackPrivacyPolicyService(db).canAnalyzeFeedback(row)).eligible)return;
         const j = row.analysisJob,
           sources = feedbackSources(row);
         await tx.playerFeedbackAnalysisProfile.upsert({

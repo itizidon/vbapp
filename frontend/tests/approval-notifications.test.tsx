@@ -1,3 +1,5 @@
+vi.mock("@/components/feedback-privacy-notice",()=>({FeedbackPrivacyNotice:()=>null}));
+vi.mock("@/components/feedback-privacy-settings",()=>({FeedbackPrivacySettingsSection:()=>null}));
 import {
   render,
   screen,
@@ -79,7 +81,10 @@ function api({
   const calls = vi.fn(async (_url, options) => {
     const b = JSON.parse(String(options.body));
     let data: object;
-    if (b.query.includes("mutation Approve")) {
+    if (b.query.includes("myPendingMatchInvitationCount")) data={myPendingMatchInvitationCount:0};
+    else if (b.query.includes("myMatchInvitationNotifications")) data={myMatchInvitationNotifications:[]};
+    else if (b.query.includes("myMatchInvitations")) data={myMatchInvitations:{items:[],totalCount:0,nextCursor:null}};
+    else if (b.query.includes("mutation Approve")) {
       total--;
       data = { approveFeedback: { id: b.variables.id, status: "PUBLISHED" } };
     } else if (b.query.includes("PendingApprovalCount"))
@@ -127,7 +132,7 @@ it("uses backend counts, caps the badge at 99+, and fetches at most three previe
   const fetch = api({ count: 102 });
   mount(<NotificationBell />);
   const bell = await screen.findByRole("button", {
-    name: "Notifications, 102 pending feedback approvals",
+    name: "Notifications, 102 pending actions",
   });
   expect(screen.getByText("99+")).toBeInTheDocument();
   expect(
@@ -144,7 +149,7 @@ it("uses backend counts, caps the badge at 99+, and fetches at most three previe
     within(dialog).getByText("Combined feedback · 3 matches"),
   ).toBeVisible();
   expect(
-    within(dialog).getByRole("link", { name: "View all approvals" }),
+    within(dialog).getByRole("link", { name: "View all approvals and invitations" }),
   ).toHaveAttribute("href", "/approvals");
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() =>
@@ -179,7 +184,7 @@ it("synchronizes the bell after a confirmed approval, without optimistic removal
     </>,
   );
   await screen.findByRole("button", {
-    name: "Notifications, 1 pending feedback approvals",
+    name: "Notifications, 1 pending actions",
   });
   fireEvent.click(screen.getByText("Review details"));
   fireEvent.click(screen.getByRole("checkbox", { name: /I’ve reviewed/ }));
@@ -215,7 +220,7 @@ it("keeps the bell in the app header and replaces Account management with a link
     </AppShell>,
   );
   await screen.findByRole("button", {
-    name: "Notifications, 2 pending feedback approvals",
+    name: "Notifications, 2 pending actions",
   });
   expect(
     screen.getByRole("link", { name: "Manage approvals" }),

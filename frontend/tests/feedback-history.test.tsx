@@ -120,3 +120,15 @@ it("keeps exact decimal scores and calculates the average before formatting", ()
     "4.7",
   );
 });
+
+it("renders a historical guest with missing optional metadata and name without crashing", () => {
+  const old = { ...feedback, guestName: null, matches: undefined };
+  render(<FeedbackCard feedback={old} skills={skills} />);
+  expect(screen.getByRole("link", {name:"View feedback from Guest reviewer"})).toHaveAttribute("href","/feedback/review");
+  expect(screen.getAllByRole("meter")).toHaveLength(2);
+});
+it("uses the reviewer relationship for registered legacy feedback rather than display-name heuristics", () => {
+  render(<FeedbackCard feedback={{...feedback,reviewerId:"user_registered",guestName:null,reviewerUsername:"Guest reviewer"}} skills={skills} />);
+  expect(screen.getByText("Registered player")).toBeVisible();
+  expect(screen.getByRole("link",{name:"View feedback from Guest reviewer"})).toBeVisible();
+});

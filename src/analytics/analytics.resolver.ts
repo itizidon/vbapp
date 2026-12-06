@@ -20,16 +20,9 @@ export class AnalyticsResolver {
   @Query(() => AverageSkillRating, { nullable: true }) async averageSkillRating(
     @Args("skillId", { type: () => ID }) skillId: string,
   ) {
-    const rows = await this.db.$queryRaw<
-      { skillId: string; average: number; count: number }[]
-    >`
- SELECT r."skillId",avg(r.rating)::float AS average,count(*)::int AS count FROM "FeedbackRating" r JOIN "Feedback" f ON f.id=r."feedbackId"
- LEFT JOIN "FeedbackAnalysisJob" j ON j."feedbackId"=f.id
- WHERE r."skillId"=${skillId}::uuid AND f.status='PUBLISHED' AND f."publicAnalyticsAllowed" AND f."publicConsentAt" IS NOT NULL
- AND f."publicConsentVersion"='feedback-privacy-v1' AND COALESCE(j.moderation,'UNASSESSED') IN ('ALLOW','UNASSESSED')
- AND (NOT f."approvalRequired" OR (f."approvedAt" IS NOT NULL AND f."approvedById"=f."reviewerId"))
- GROUP BY r."skillId" HAVING count(*)>=10 AND count(DISTINCT f."reviewerId")>=5`;
-    return rows[0] ?? null;
+    // Legacy cross-player aggregates cannot establish each recipient's current Clerk visibility.
+    // Keep the nullable contract, use publicPlayerSkillRatings for explicitly authorized profiles.
+    return null;
   }
 
   @Query(() => [AverageSkillRating]) async userSkillRatings(
@@ -112,7 +105,7 @@ export class AnalyticsResolver {
   }
   @Query(() => [MatchModel]) userMatchHistory(@CurrentUser() u: AuthUser) {
     return this.db.match.findMany({
-      where: { participants: { some: { userId: u.id } } },
+      where: { participants: { some: { userId: u.id, status: "ACCEPTED" } } },
       include: { teams: true, participants: true },
       orderBy: { playedAt: "desc" },
     });
@@ -127,7 +120,7 @@ export class AnalyticsResolver {
         status: "COMPLETED",
         OR: [
           { createdById: u.id },
-          { participants: { some: { userId: u.id } } },
+          { participants: { some: { userId: u.id, status: "ACCEPTED" } } },
         ],
       },
       include: { teams: true, participants: true },

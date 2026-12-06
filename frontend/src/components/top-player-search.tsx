@@ -7,7 +7,7 @@ import { gql } from "@/lib/api";
 import type { PlayerProfile } from "@/lib/types";
 import { UserAvatar } from "./common";
 export const PLAYER_SEARCH_DELAY = 500;
-export function TopPlayerSearch({ enabled = true }: { enabled?: boolean }) {
+export function TopPlayerSearch({ enabled = true, onChoose }: { enabled?: boolean;onChoose?:()=>void }) {
   const [text, setText] = useState("");
   const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
@@ -49,6 +49,7 @@ export function TopPlayerSearch({ enabled = true }: { enabled?: boolean }) {
     setOpen(false);
     setText("");
     setActive(-1);
+    onChoose?.();
     router.push(`/players/${player.id}`);
   }
   return (

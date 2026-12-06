@@ -104,7 +104,7 @@ const url = process.env.TEST_DATABASE_URL;
       await db?.feedback.deleteMany({ where: { recipientId: userId } });
       await db?.$disconnect();
     });
-    async function feedback(overrides: Partial<Feedback> = {}) {
+    async function feedback(overrides: Partial<Omit<Feedback,"guestSubmissionAuthorization">> = {}) {
       return db.feedback.create({
         data: {
           recipientId: userId,
@@ -183,7 +183,7 @@ const url = process.env.TEST_DATABASE_URL;
       { privateCoachingAllowed: false },
       { approvalRequired: true },
     ])("does not process ineligible feedback %j", async (override) => {
-      const f = await feedback(override as Partial<Feedback>);
+      const f = await feedback(override as Partial<Omit<Feedback,"guestSubmissionAuthorization">>);
       expect((await job(f.id)).status).toBe("SKIPPED");
       expect(await worker.extractOne()).toBe(false);
     });

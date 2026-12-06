@@ -1,4 +1,4 @@
-import { clerkCoachingAllowed } from "../auth/clerk/privacy";
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import { feedbackTrust } from "../feedback/eligibility";
 import {
   Prisma,
@@ -86,7 +86,13 @@ export class FeedbackProcessingWorker {
         },
       });
       if (!source) return true;
-      if (!(await clerkCoachingAllowed(source.recipientId))) {
+      if (
+        !(
+          await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+            source,
+          )
+        ).eligible
+      ) {
         await this.discard(job, token);
         return true;
       }
@@ -146,6 +152,14 @@ export class FeedbackProcessingWorker {
       );
       if (input.sources.length) {
         for (let attempt = 0; attempt < 2; attempt++) {
+          if (
+            !(
+              await new FeedbackPrivacyPolicyService(
+                this.db,
+              ).canAnalyzeFeedback(source)
+            ).eligible
+          )
+            throw new ProcessingError("INELIGIBLE", false);
           apiAttempts++;
           try {
             const response = await extractor.extract(input);
@@ -180,14 +194,26 @@ export class FeedbackProcessingWorker {
           }
         }
       }
-      if (!(await clerkCoachingAllowed(source.recipientId))) {
+      if (
+        !(
+          await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+            source,
+          )
+        ).eligible
+      ) {
         await this.discard(job, token);
         return true;
       }
       await this.db.$transaction(async (tx) => {
         // Source writes take this same row lock before invalidating jobs and observations.
         await tx.$queryRaw`SELECT id FROM "Feedback" WHERE id=${job.feedbackId}::uuid FOR UPDATE`;
-        if (!(await clerkCoachingAllowed(source.recipientId)))
+        if (
+          !(
+            await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+              source,
+            )
+          ).eligible
+        )
           throw new ProcessingError("INELIGIBLE", false);
         const locked = await tx.$queryRaw<
           FeedbackAnalysisJob[]
@@ -310,6 +336,18 @@ export class FeedbackProcessingWorker {
   }
 
   private async discard(job: FeedbackAnalysisJob, token: string) {
+    await this.db.feedbackExtractionRun.updateMany({
+      where: {
+        feedbackId: job.feedbackId,
+        generation: job.generation,
+        status: "STARTED",
+      },
+      data: {
+        status: "DISCARDED",
+        errorCode: "PRIVACY_REVOKED",
+        finishedAt: new Date(),
+      },
+    });
     await this.db.feedbackAnalysisJob.updateMany({
       where: {
         feedbackId: job.feedbackId,
@@ -375,6 +413,7 @@ export class FeedbackProcessingWorker {
           WHERE v."observationId"=e."observationId" AND v.provider=e.provider AND v.model=e.model
             AND v."modelVersion"=e."modelVersion" AND v.dimensions=e.dimensions AND v."templateVersion"=e."templateVersion"
             AND v."sourceHash"=e."sourceHash"))) ORDER BY o.id LIMIT ${limit}`;
+    let queued = 0;
     for (const { id } of ids) {
       await this.db.$transaction(async (tx) => {
         const [source] = await tx.$queryRaw<
@@ -389,10 +428,65 @@ export class FeedbackProcessingWorker {
           where: { id },
           include: { theme: true, skill: true },
         });
-        if (row) await this.enqueueEmbedding(tx, row);
+        const f = await tx.feedback.findUnique({
+          where: { id: source.feedbackId },
+        });
+        if (
+          row &&
+          f &&
+          (
+            await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+              f,
+            )
+          ).eligible
+        ) {
+          await this.enqueueEmbedding(tx, row);
+          queued++;
+        }
       });
     }
-    return ids.length;
+    return queued;
+  }
+
+  private async quarantineEmbedding(
+    row: { id: string; feedbackId: string; generation: number },
+    token: string,
+  ) {
+    await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Feedback" WHERE id=${row.feedbackId}::uuid FOR UPDATE`;
+      await tx.feedbackEmbeddingJob.updateMany({
+        where: { observationId: row.id, leaseToken: token },
+        data: {
+          status: "SKIPPED",
+          errorCode: "INELIGIBLE",
+          leaseToken: null,
+          leaseUntil: null,
+        },
+      });
+      const changed = await tx.feedbackAnalysisJob.updateMany({
+        where: { feedbackId: row.feedbackId, generation: row.generation },
+        data: {
+          status: "SKIPPED",
+          generation: { increment: 1 },
+          errorCode: "PRIVACY_CLEANUP_PENDING",
+          leaseToken: null,
+          leaseUntil: null,
+        },
+      });
+      if (changed.count) {
+        const source = await tx.feedback.findUnique({
+          where: { id: row.feedbackId },
+          select: { recipientId: true, sportId: true },
+        });
+        if (source) {
+          await tx.$queryRaw`SELECT count(invalidate_feedback_profile(${source.recipientId},${source.sportId}::uuid))::int`;
+          await tx.aiCoachTurn.updateMany({
+            where: { userId: source.recipientId },
+            data: { status: "FAILED", errorCode: "OUTDATED" },
+          });
+        }
+      }
+    });
   }
 
   async embedOne(): Promise<boolean> {
@@ -443,10 +537,17 @@ export class FeedbackProcessingWorker {
       if (!row) return true;
       const recipient = await this.db.feedback.findUnique({
         where: { id: row.feedbackId },
-        select: { recipientId: true },
+        select: { id: true, recipientId: true, reviewerId: true },
       });
-      if (!recipient || !(await clerkCoachingAllowed(recipient.recipientId))) {
-        await this.db.feedbackObservation.deleteMany({ where: { id: row.id } });
+      if (
+        !recipient ||
+        !(
+          await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+            recipient,
+          )
+        ).eligible
+      ) {
+        await this.quarantineEmbedding(row, token);
         return true;
       }
       const document = embeddingDocument(row);
@@ -456,17 +557,29 @@ export class FeedbackProcessingWorker {
         await this.embedder.embed(document),
         job.dimensions,
       );
-      if (!(await clerkCoachingAllowed(recipient.recipientId))) {
-        await this.db.feedbackObservation.deleteMany({ where: { id: row.id } });
+      if (
+        !(
+          await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+            recipient,
+          )
+        ).eligible
+      ) {
+        await this.quarantineEmbedding(row, token);
         return true;
       }
       await this.db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Feedback" WHERE id=${row.feedbackId}::uuid FOR UPDATE`;
         const owner = await tx.feedback.findUniqueOrThrow({
           where: { id: row.feedbackId },
-          select: { recipientId: true },
+          select: { id: true, recipientId: true, reviewerId: true },
         });
-        if (!(await clerkCoachingAllowed(owner.recipientId)))
+        if (
+          !(
+            await new FeedbackPrivacyPolicyService(this.db).canAnalyzeFeedback(
+              owner,
+            )
+          ).eligible
+        )
           throw new ProcessingError("INELIGIBLE", false);
         const valid = await tx.$queryRaw<
           { id: string }[]

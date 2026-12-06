@@ -41,8 +41,9 @@ export function MatchSelector({
   guest = false,
   hasMore = false,
   loadingMore = false,
-  onLoadMore,
+  onLoadMore, reviewedMatchIds=[],
 }: {
+  reviewedMatchIds?:string[];
   matches: Match[];
   value: string;
   onChange: (value: string) => void;
@@ -80,12 +81,12 @@ export function MatchSelector({
             name="match-association"
             checked={value === match.id}
             onChange={() => onChange(match.id)}
-            disabled={locked}
+            disabled={locked||reviewedMatchIds.includes(match.id)}
             className="mt-1 shrink-0"
           />
           <span className="min-w-0">
             <span className="break-anywhere block font-semibold">
-              {matchTitle(match)}
+              {matchTitle(match)}{reviewedMatchIds.includes(match.id)?" — Already reviewed":""}
             </span>
             <span className="subtle block text-xs">
               {matchDate(match)} · {match.participants?.length ?? 0}{" "}

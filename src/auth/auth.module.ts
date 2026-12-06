@@ -1,3 +1,6 @@
+import { FeedbackPublicPrivacyResolver } from "../privacy/public.resolver";
+import { FeedbackPrivacyPreferencesService } from "../privacy/service";
+import { FeedbackPrivacyPreferencesResolver } from "../privacy/resolver";
 import { ClerkDeletionService } from "./clerk/deletion";
 import { ClerkWebhookController } from "./clerk/webhook";
 import {
@@ -31,6 +34,9 @@ import { SelfAssessmentsService } from "../self-assessments/self-assessments.ser
   ],
   controllers: [ClerkWebhookController],
   providers: [
+    FeedbackPrivacyPreferencesService,
+    FeedbackPrivacyPreferencesResolver,
+    FeedbackPublicPrivacyResolver,
     ClerkDeletionService,
     ParticipantIdentityResolver,
     FeedbackIdentityResolver,
@@ -46,6 +52,7 @@ import { SelfAssessmentsService } from "../self-assessments/self-assessments.ser
     SelfAssessmentsService,
   ],
   exports: [
+    FeedbackPrivacyPreferencesService,
     ClerkUserService,
     ClerkSessions,
     GqlAuthGuard,

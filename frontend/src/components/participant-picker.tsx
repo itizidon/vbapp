@@ -26,7 +26,7 @@ export function ParticipantPicker(props: PickerProps) {
   return (
     <div className="space-y-4">
       <p className="subtle text-xs">
-        Add members or guests directly to each team. You start on Team 1.
+        Add members or guests directly to each team. You start on Team 1. Registered players receive an invitation and must accept before this game appears in their history. Guests do not receive invitations.
       </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {props.teams.map((team) => (
@@ -140,6 +140,7 @@ function TeamPicker({
               <UserRound size={15} className="shrink-0" />
               <span className="break-anywhere min-w-0 font-semibold">
                 {player.name}
+                <span className="subtle ml-1 text-xs">{player.kind === "member" ? "Registered · invitation will be sent" : player.kind === "organizer" ? "Confirmed" : "Guest"}</span>
               </span>
               {player.kind !== "organizer" && (
                 <Button
@@ -226,7 +227,7 @@ function TeamPicker({
                         setSearch("");
                       }}
                     >
-                      <span className="break-anywhere">{member.username}</span>
+                      <span className="break-anywhere">{member.username}<span className="subtle ml-1 text-xs">Registered player</span></span>
                       <Plus size={16} className="shrink-0" />
                     </button>
                   </li>

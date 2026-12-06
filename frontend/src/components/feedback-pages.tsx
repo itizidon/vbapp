@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import {useMutation} from "@tanstack/react-query";
+import {gql} from "@/lib/api";
 import { FeedbackPermissionControls } from "./feedback-privacy-controls";
 import { EMPTY_DATE_RANGE } from "@/lib/match-date-range";
 import { MatchDateFilter } from "./match-date-filter";
@@ -161,6 +163,7 @@ export function FeedbackList() {
 
 export function FeedbackDetails({ id }: { id: string }) {
   const detail = useFeedbackDetails(id);
+  const sharing=useMutation({mutationFn:()=>gql(`mutation ApproveGuestSharing($id:ID!){approveGuestCommentSharing(feedbackId:$id){id}}`,{id}),onSuccess:()=>detail.refetch()});
   const catalog = useCatalog();
   const user = useUser();
   if (detail.isPending || catalog.isPending) return <LoadingSkeleton />;
@@ -199,6 +202,7 @@ export function FeedbackDetails({ id }: { id: string }) {
           feedback.matchId ? "A perspective from a match." : "General Feedback"
         }
       />
+      {feedback.canApproveGuestCommentSharing && <section className="panel space-y-3 mb-4"><p>After reviewing this guest feedback, you can approve its comments and unverified display name for people who have access to the associated match. This does not verify the reviewer or affect internal ratings.</p><Button disabled={sharing.isPending} onClick={()=>sharing.mutate()}>Approve sharing these guest comments</Button>{sharing.error && <p role="alert">{sharing.error.message}</p>}</section>}
       <article className="panel space-y-6">
         <div className="flex items-center gap-3">
           <UserAvatar name={name} />

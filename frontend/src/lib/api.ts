@@ -2,6 +2,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public details?:{code?:string;conflicts?:{matchId:string;feedbackId?:string;canView:boolean;description?:string;playedAt?:string}[]},
   ) {
     super(message);
   }
@@ -9,9 +10,11 @@ export class ApiError extends Error {
 export async function gql<T>(
   query: string,
   variables: Record<string, unknown> = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch("/api/graphql", {
     method: "POST",
+    signal,
     redirect: "error",
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
@@ -28,6 +31,7 @@ export async function gql<T>(
           ? detail
           : (error?.message ?? "Unable to connect. Please try again."),
       response.status,
+      error?.extensions?.originalError,
     );
   }
   return result.data as T;
@@ -35,5 +39,5 @@ export async function gql<T>(
 export const USER_FIELDS =
   "id username email birthDate age heightInches imageUrl createdAt isPublic aiCoachingEnabled emailVerified onboardingComplete";
 export const FEEDBACK_FIELDS =
-  "id recipientId matchId matches {id description playedAt} sportId reviewerId reviewerUsername guestName overallComment createdAt status pendingAiAllowed privateAnalyticsAllowed privateCoachingAllowed publicAnalyticsAllowed analyticsAllowed evidenceAllowed ratings { skillId rating comment }";
+  "id recipientId recipientUsername matchId matches {id description playedAt} sportId reviewerId reviewerUsername guestName overallComment createdAt status pendingAiAllowed privateAnalyticsAllowed privateCoachingAllowed publicAnalyticsAllowed analyticsAllowed evidenceAllowed ratings { skillId rating comment }";
 export const CATALOG = `query Catalog { sports { id name slug skills { id name slug sportId active requiredForSelfAssessment description } } }`;

@@ -1,3 +1,5 @@
+import {guestAuthorizationSchema} from "./guest-authorization";
+import { FeedbackPrivacyPreferencesService } from "../privacy/service";
 import { ClerkUserService } from "../auth/clerk/users";
 import {
   BadRequestException,
@@ -278,9 +280,14 @@ export class FeedbackPrivacyService {
           privateAnalyticsAllowed: false,
           privateCoachingAllowed: false,
           publicAnalyticsAllowed: false,
+          recipientSharingAuthorizedAt:null,
+          ...(guestAuthorizationSchema.safeParse(old.guestSubmissionAuthorization).success ? {guestSubmissionAuthorization:{
+            ...guestAuthorizationSchema.parse(old.guestSubmissionAuthorization),purposes:["STORAGE"],aiAuthorizedAt:null,adultAttested:false,
+          }}:{}),
         },
       });
       await privacyEvents(tx, row, null, "GUEST_RECEIPT", old);
+      if(guestAuthorizationSchema.safeParse(old.guestSubmissionAuthorization).success) await tx.feedbackPrivacyEvent.create({data:{feedbackId:old.id,purpose:"GUEST_OPTIONAL_PURPOSES",allowed:false,noticeVersion:"guest-feedback-v2",actorRole:"GUEST_RECEIPT"}});
       return true;
     });
   }
@@ -314,45 +321,10 @@ export class FeedbackPrivacyResolver {
     return this.updateCoachingPreference(u.id, enabled);
   }
   private async updateCoachingPreference(id: string, enabled: boolean) {
-    await this.users.updatePlayerMetadata(id, { aiCoachingEnabled: enabled });
-    if (!enabled)
-      await this.db.$transaction(async (tx) => {
-        const sources = await tx.$queryRaw<
-          { id: string }[]
-        >`SELECT id FROM "Feedback" WHERE "recipientId"=${id}::text ORDER BY id FOR UPDATE`;
-        await tx.feedbackObservation.deleteMany({
-          where: { feedbackId: { in: sources.map((f) => f.id) } },
-        });
-        await tx.feedbackAnalysisJob.updateMany({
-          where: { feedback: { recipientId: id } },
-          data: {
-            status: "SKIPPED",
-            generation: { increment: 1 },
-            leaseToken: null,
-            leaseUntil: null,
-          },
-        });
-        await tx.playerFeedbackAnalysisProfile.updateMany({
-          where: { userId: id },
-          data: { data: {}, stale: true, revision: { increment: 1 } },
-        });
-        await tx.aiCoachTurn.updateMany({
-          where: { userId: id },
-          data: {
-            response: Prisma.DbNull,
-            errorCode: "OUTDATED",
-            status: "FAILED",
-          },
-        });
-      });
-    if (enabled)
-      await this.db.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT count(queue_feedback_analysis(f.id))::int FROM "Feedback" f LEFT JOIN "FeedbackAnalysisJob" j ON j."feedbackId"=f.id WHERE f."recipientId"=${id}::text AND feedback_analysis_eligible(f) AND (j.status='SKIPPED' OR j."feedbackId" IS NULL) AND (NULLIF(btrim(f."overallComment"),'') IS NOT NULL OR EXISTS(SELECT 1 FROM "FeedbackRating" r WHERE r."feedbackId"=f.id AND NULLIF(btrim(r.comment),'') IS NOT NULL))`;
-        await tx.playerFeedbackAnalysisProfile.updateMany({
-          where: { userId: id },
-          data: { stale: true, revision: { increment: 1 } },
-        });
-      });
+    await new FeedbackPrivacyPreferencesService(this.db, this.users).update(
+      id,
+      { allowAiAnalysisOfReceivedFeedback: enabled },
+    );
     return this.users.getCurrentUser(id);
   }
 }

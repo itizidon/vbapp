@@ -1,3 +1,4 @@
+import { FeedbackPrivacyPreferencesService } from "../../src/privacy/service";
 /** In-memory Clerk SDK fixtures only. No identity/profile tables are created in PostgreSQL. */
 import { PrismaClient as DomainPrismaClient } from "@prisma/client";
 import { randomUUID, generateKeyPairSync, sign } from "node:crypto";
@@ -201,7 +202,16 @@ export class TestDatabase extends DomainPrismaClient {
     this.directory,
   );
   readonly user: any = {
-    create: async ({ data }: any) => localUser(createFixtureUser(data)),
+    create: async ({ data }: any) => {
+      const user=createFixtureUser(data);
+      // Legacy domain tests intentionally exercise opted-in AI workflows. No application seed/user default changes.
+      if(data.aiCoachingEnabled!==false && !data.disabledAt){
+        await new FeedbackPrivacyPreferencesService(this as never,this.directory).update(user.id,{
+          allowAiAnalysisOfReceivedFeedback:true,allowAiAnalysisOfWrittenFeedback:true,
+        });
+      }
+      return localUser(user);
+    },
     findUnique: async ({ where }: any) => {
       const u = where.id
         ? fixtureUsers.get(where.id)
@@ -221,9 +231,7 @@ export class TestDatabase extends DomainPrismaClient {
       const u = fixtureUsers.get(where.id);
       if (!u) throw missing();
       if ("aiCoachingEnabled" in data)
-        await this.directory.updatePlayerMetadata(u.id, {
-          aiCoachingEnabled: data.aiCoachingEnabled,
-        });
+        await new FeedbackPrivacyPreferencesService(this as never,this.directory).update(u.id,{allowAiAnalysisOfReceivedFeedback:data.aiCoachingEnabled});
       if ("isPublic" in data)
         await this.directory.updatePlayerMetadata(
           u.id,

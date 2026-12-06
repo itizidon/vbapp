@@ -24,7 +24,7 @@ it('loads active backend categories and only the current player’s scored games
  const result=await new DashboardService(db).dashboard('11111111-1111-4111-8111-111111111111',from,undefined,'UTC');
  expect(result.categories[0].name).toBe('New category');
  expect(db.skill.findMany).toHaveBeenCalledWith({where:{sport:{slug:'beach-volleyball'},active:true},orderBy:{name:'asc'}});
- expect(db.match.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({playedAt:{gte:from,lt:expect.any(Date)},status:{notIn:['CANCELLED','IN_PROGRESS']},participants:{some:{userId:'11111111-1111-4111-8111-111111111111',teamId:{not:null}}}})}));
+ expect(db.match.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({playedAt:{gte:from,lt:expect.any(Date)},status:{notIn:['CANCELLED','IN_PROGRESS']},participants:{some:{userId:'11111111-1111-4111-8111-111111111111',status:'ACCEPTED',teamId:{not:null}}}})}));
  const sql=db.$queryRaw.mock.calls[0][0];
  expect(sql.sql).toContain('f."recipientId" =');
  expect(sql.values).toContain('11111111-1111-4111-8111-111111111111');

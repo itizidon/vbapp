@@ -27,7 +27,7 @@ const url = process.env.TEST_DATABASE_URL;
     privateAnalyticsConsentAt: new Date(),
     privateCoachingConsentAt: new Date(),
   };
-  const make = (extra: Partial<Feedback> = {}) =>
+  const make = (extra: Partial<Omit<Feedback,"guestSubmissionAuthorization">> = {}) =>
     db.feedback.create({
       data: {
         recipientId: recipient,
@@ -349,16 +349,16 @@ const url = process.env.TEST_DATABASE_URL;
       }),
     ).toBe(2);
   });
-  it("removes only derived data on recipient opt-out and does not override reviewer permissions on re-enable", async () => {
+  it("quarantines only derived data on recipient opt-out and does not override reviewer permissions on re-enable", async () => {
     const f = await make();
     const { w } = worker();
     await w.extractOne();
     await w.embedOne();
     await new FeedbackPrivacyResolver(service,db as never,new ClerkUserService(db as never)).updatePrivateCoachingPreference({id:recipient,clerkUserId:recipient},false);
-    expect(await eligible(f.id)).toEqual({ analytics: true, coaching: true }); // SQL retains per-feedback consent; the application checks Clerk opt-in.
+    expect(await eligible(f.id)).toEqual({ analytics: true, coaching: false }); // Account revocation now gates SQL as well as live Clerk boundaries.
     expect(
       await db.feedbackObservation.count({ where: { feedbackId: f.id } }),
-    ).toBe(0);
+    ).toBeGreaterThan(0);
     await service.update(reviewer, {
       feedbackId: f.id,
       privateCoachingAllowed: false,

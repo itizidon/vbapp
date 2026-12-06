@@ -1,3 +1,4 @@
+import {PerformanceTrendInput,PerformanceTrends} from "./trends.models";
 import { Args, ID, GraphQLISODateTime, Query, Resolver } from "@nestjs/graphql";
 import { UseGuards } from "@nestjs/common";
 import { GqlAuthGuard } from "../common/gql-auth.guard";
@@ -12,6 +13,8 @@ import { DashboardService } from "./dashboard.service";
 @Resolver()
 export class DashboardResolver {
   constructor(private service: DashboardService) {}
+  @Query(()=>PerformanceTrends)
+  myPerformanceTrends(@CurrentUser() user:AuthUser,@Args("filters",{type:()=>PerformanceTrendInput,nullable:true}) filters?:PerformanceTrendInput){return this.service.trends(user.id,filters);}
   @Query(() => PerformanceSummary)
   myPerformanceSummary(@CurrentUser() user: AuthUser) {
     return this.service.performanceSummary(user.id);

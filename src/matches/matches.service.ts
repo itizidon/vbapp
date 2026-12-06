@@ -1,3 +1,4 @@
+import { participationFor, invitationBudget, lockMatch, editableParticipation } from "./participation";
 import { ClerkUserService } from "../auth/clerk/users";
 import { isClerkUserId } from "../auth/clerk/metadata";
 import {
@@ -85,25 +86,8 @@ export class MatchesService {
       );
     await this.users.requireUsers(memberIds);
     try {
-      if (!teams.length) {
-        const participants = [
-          ...memberIds.map((userId) => ({ userId })),
-          ...guestNames.map((guestName) => ({ guestName })),
-        ];
-        return await this.db.match.create({
-          data: {
-            ...match,
-            createdById: userId,
-            status: "COMPLETED",
-            playedAt: match.playedAt ?? new Date(),
-            ...(participants.length
-              ? { participants: { create: participants } }
-              : {}),
-          },
-          include: this.include,
-        });
-      }
       return await this.db.$transaction(async (tx) => {
+        await invitationBudget(tx, userId, memberIds.filter(id => id !== userId));
         const created = await tx.match.create({
           data: {
             ...match,
@@ -112,15 +96,19 @@ export class MatchesService {
             playedAt: match.playedAt ?? new Date(),
           },
         });
+        const actor = userId;
         const participants: {
           matchId: string;
           teamId?: string;
           userId?: string;
           guestName?: string;
+          status?: "PENDING" | "ACCEPTED";
+          invitedById?: string;
         }[] = [
           ...unassigned.memberIds.map((userId) => ({
             matchId: created.id,
             userId,
+            ...participationFor(actor, userId),
           })),
           ...unassigned.guestNames.map((guestName) => ({
             matchId: created.id,
@@ -141,6 +129,7 @@ export class MatchesService {
               matchId: created.id,
               teamId: saved.id,
               userId,
+              ...participationFor(actor, userId),
             })),
             ...team.guestNames.map((guestName) => ({
               matchId: created.id,
@@ -192,7 +181,7 @@ export class MatchesService {
     if (!match) return null;
     if (
       match.createdById !== userId &&
-      !match.participants.some((p) => p.userId === userId)
+      !match.participants.some((p) => p.userId === userId && p.status === "ACCEPTED")
     )
       throw new ForbiddenException(
         "Match details are limited to organizers and participants",
@@ -208,7 +197,7 @@ export class MatchesService {
     return this.db.match.findMany({
       where: {
         ...matchDateFilter(playedFrom, playedBefore),
-        OR: [{ createdById: userId }, { participants: { some: { userId } } }],
+        OR: [{ createdById: userId }, { participants: { some: { userId, status: "ACCEPTED" } } }],
       },
       include: this.include,
       take: 11,
@@ -232,9 +221,9 @@ export class MatchesService {
     const rows = await this.db.match.findMany({
       where: {
         ...matchDateFilter(playedFrom, playedBefore),
-        OR: [{ createdById: userId }, { participants: { some: { userId } } }],
+        OR: [{ createdById: userId }, { participants: { some: { userId, status: "ACCEPTED" } } }],
       },
-      include: this.include,
+      include: { teams: true, participants: { where: { status: "ACCEPTED" } } },
       take: 11,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -274,51 +263,50 @@ export class MatchesService {
     });
     return this.db.matchTeam.delete({ where: { id } });
   }
-  async addParticipant(
-    actor: string,
-    input: AddParticipantInput | AddGuestParticipantInput,
-  ) {
-    await this.owned(input.matchId, actor);
+  async addParticipant(actor: string, input: AddParticipantInput | AddGuestParticipantInput) {
     if ("userId" in input) await this.users.requireUsers([input.userId]);
-    if (input.teamId) {
-      const team = await this.db.matchTeam.findFirst({
-        where: { id: input.teamId, matchId: input.matchId },
-      });
-      if (!team) throw new BadRequestException("Team does not belong to match");
-    }
-    const data =
-      "userId" in input
-        ? { matchId: input.matchId, userId: input.userId, teamId: input.teamId }
-        : {
-            matchId: input.matchId,
-            guestName: input.guestName.trim(),
-            teamId: input.teamId,
-          };
-    return this.db.matchParticipant.create({ data });
+    return this.db.$transaction(async tx => {
+      await lockMatch(tx, input.matchId);
+      const match = await tx.match.findUnique({where:{id:input.matchId}});
+      if (!match) throw new NotFoundException("Match not found");
+      if (match.createdById !== actor) throw new ForbiddenException("Only the organizer can modify this match");
+      if (input.teamId && !(await tx.matchTeam.findFirst({where:{id:input.teamId,matchId:input.matchId}}))) throw new BadRequestException("Team does not belong to match");
+      if ("userId" in input) {
+        const old = await tx.matchParticipant.findUnique({where:{matchId_userId:{matchId:input.matchId,userId:input.userId}}});
+        if (old) { editableParticipation(old.status); return old; }
+        await invitationBudget(tx, actor, input.userId === actor ? [] : [input.userId]);
+      }
+      if (await tx.matchParticipant.count({where:{matchId:input.matchId,status:{in:["PENDING","ACCEPTED"]}}}) >= 50) throw new BadRequestException("A match supports at most 50 participants");
+      const data = "userId" in input
+        ? {matchId:input.matchId,userId:input.userId,teamId:input.teamId,...participationFor(actor,input.userId)}
+        : {matchId:input.matchId,guestName:input.guestName.trim(),teamId:input.teamId,status:"ACCEPTED" as const};
+      if ("guestName" in data && (!data.guestName || data.guestName.length > 100)) throw new BadRequestException("Guest names must contain 1–100 characters");
+      return tx.matchParticipant.create({data});
+    });
   }
   async assign(actor: string, participantId: string, teamId?: string) {
-    const p = await this.db.matchParticipant.findUnique({
-      where: { id: participantId },
-    });
-    if (!p) throw new NotFoundException();
-    await this.owned(p.matchId, actor);
-    if (
-      teamId &&
-      !(await this.db.matchTeam.findFirst({
-        where: { id: teamId, matchId: p.matchId },
-      }))
-    )
-      throw new BadRequestException("Team does not belong to match");
-    return this.db.matchParticipant.update({
-      where: { id: participantId },
-      data: { teamId: teamId ?? null },
+    return this.db.$transaction(async tx => {
+      const p = await tx.matchParticipant.findUnique({where:{id:participantId}});
+      if (!p) throw new NotFoundException();
+      await lockMatch(tx,p.matchId);
+      const current = await tx.matchParticipant.findUniqueOrThrow({where:{id:participantId}});
+      const match = await tx.match.findUniqueOrThrow({where:{id:p.matchId}});
+      if (match.createdById !== actor) throw new ForbiddenException("Only the organizer can modify this match");
+      editableParticipation(current.status);
+      if (teamId && !(await tx.matchTeam.findFirst({where:{id:teamId,matchId:p.matchId}}))) throw new BadRequestException("Team does not belong to match");
+      return tx.matchParticipant.update({where:{id:participantId},data:{teamId:teamId??null}});
     });
   }
   async removeParticipant(actor: string, id: string) {
-    const p = await this.db.matchParticipant.findUnique({ where: { id } });
-    if (!p) throw new NotFoundException();
-    await this.owned(p.matchId, actor);
-    return this.db.matchParticipant.delete({ where: { id } });
+    return this.db.$transaction(async tx => {
+      const p = await tx.matchParticipant.findUnique({where:{id}});
+      if (!p) throw new NotFoundException();
+      await lockMatch(tx,p.matchId);
+      const match = await tx.match.findUniqueOrThrow({where:{id:p.matchId}});
+      if (match.createdById !== actor) throw new ForbiddenException("Only the organizer can modify this match");
+      if (!p.userId || !p.invitedById) return tx.matchParticipant.delete({where:{id}});
+      return tx.matchParticipant.update({where:{id},data:{status:"CANCELED",canceledAt:new Date(),notificationReadAt:new Date()}});
+    });
   }
   async score(actor: string, teamId: string, score: number | null) {
     const t = await this.db.matchTeam.findUnique({ where: { id: teamId } });

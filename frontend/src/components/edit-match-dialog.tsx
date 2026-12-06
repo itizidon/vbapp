@@ -6,7 +6,7 @@ import { Pencil, Plus, X } from "lucide-react";
 import { gql } from "@/lib/api";
 import { localDateTimeValue } from "@/lib/date-time";
 import { parseTeamScore } from "@/lib/match-edit";
-import { participantName } from "@/lib/matches";
+import { participationLabel, participantName } from "@/lib/matches";
 import { useUser } from "@/lib/hooks";
 import type { Match, MatchTeam, MatchParticipant, Member } from "@/lib/types";
 import { Button } from "./ui/button";
@@ -27,6 +27,8 @@ export function EditMatchDialog({ match }: { match: Match }) {
     Promise.all([
       client.invalidateQueries({ queryKey: ["match", match.id] }),
       client.invalidateQueries({ queryKey: ["matches"] }),
+      client.invalidateQueries({queryKey:["performance-trends"]}),
+      client.invalidateQueries({queryKey:["performance-trends-preview"]}),
     ]);
   if (user.data?.me.id !== match.createdById) return null;
   return (
@@ -344,6 +346,7 @@ function PlayerRow({
       ),
     onSuccess: refresh,
   });
+  const inactive = player.status === "CANCELED" || player.status === "DECLINED";
   const busy = assign.isPending || remove.isPending;
   return (
     <section
@@ -351,13 +354,13 @@ function PlayerRow({
       className="space-y-3 rounded-xl border border-border p-4"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="break-anywhere text-sm">{name}</h3>
+        <h3 className="break-anywhere text-sm">{name}<span className="subtle ml-2 text-xs">{participationLabel(player)}</span></h3>
         <Button
           variant="ghost"
           type="button"
           className="size-11 shrink-0 px-0"
           aria-label={`Remove player ${name}`}
-          disabled={busy}
+          disabled={busy || player.status === "CANCELED"}
           onClick={() => remove.mutate()}
         >
           <X size={16} />
@@ -372,7 +375,7 @@ function PlayerRow({
               type="button"
               variant="outline"
               className="h-auto min-h-11 whitespace-normal text-xs"
-              disabled={busy}
+              disabled={busy || inactive}
               onClick={() => assign.mutate(team.id)}
             >
               Move to {team.name ?? `Team ${team.teamNumber}`}
@@ -382,7 +385,7 @@ function PlayerRow({
           <Button
             type="button"
             variant="ghost"
-            disabled={busy}
+            disabled={busy || inactive}
             onClick={() => assign.mutate(null)}
           >
             Unassign
@@ -417,7 +420,7 @@ function AddPlayerForm({
     return () => clearTimeout(timer);
   }, [search]);
   const players = match.participants ?? [];
-  const full = players.length >= 50;
+  const full = players.filter(p=>!p.status||p.status==="PENDING"||p.status==="ACCEPTED").length >= 50;
   const add = useMutation({
     mutationFn: (identity: { userId: string } | { guestName: string }) =>
       gql(
@@ -453,6 +456,7 @@ function AddPlayerForm({
     ) ?? [];
   return (
     <section className="space-y-4 rounded-xl bg-muted p-4">
+      <p className="subtle text-xs">Registered players receive an invitation. They join their match history only after accepting.</p>
       <h3>Add a player</h3>
       {!players.some((player) => player.userId === me.id) && (
         <Button
@@ -465,7 +469,7 @@ function AddPlayerForm({
         </Button>
       )}
       <label className="field">
-        Find an existing member
+        Invite a registered player
         <input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -493,7 +497,7 @@ function AddPlayerForm({
                   type="button"
                   className="my-1 w-full justify-between"
                   disabled={add.isPending}
-                  aria-label={`Add member ${member.username}`}
+                  aria-label={`Invite member ${member.username}`}
                   onClick={() => add.mutate({ userId: member.id })}
                 >
                   {member.username}

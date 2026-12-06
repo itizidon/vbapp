@@ -1,6 +1,6 @@
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import { coachingProfile } from "../auth/clerk/profile-fields";
 import { ClerkUserService } from "../auth/clerk/users";
-import { privatePlayer } from "../auth/clerk/metadata";
 import {
   BadRequestException,
   ForbiddenException,
@@ -345,8 +345,12 @@ export class AiCoachService {
       );
     input = { ...input, question: input.question.trim() };
     const clerkOwner = await this.users.getUserById(actorId, true);
-    const owner = privatePlayer(clerkOwner);
-    if (!owner?.aiCoachingEnabled)
+    if (
+      !(await new FeedbackPrivacyPolicyService(
+        this.db,
+        this.users,
+      ).ensurePlayerCurrent(actorId))
+    )
       throw new ForbiddenException(
         "Private AI coaching is disabled in your account privacy settings",
       );
@@ -438,6 +442,13 @@ export class AiCoachService {
             progress = stats;
           },
           async () => {
+            if (
+              !(await new FeedbackPrivacyPolicyService(
+                this.db,
+                this.users,
+              ).ensurePlayerCurrent(actorId))
+            )
+              throw new CoachFailure("OUTDATED", safeMessages.OUTDATED);
             const latest =
               await this.db.playerFeedbackAnalysisProfile.findUnique({
                 where: {
@@ -466,6 +477,13 @@ export class AiCoachService {
         (current.data as unknown as { asOf?: string }).asOf !== sourceAsOf
       )
         throw new CoachFailure("OUTDATED", safeMessages.OUTDATED);
+      if (
+        !(await new FeedbackPrivacyPolicyService(
+          this.db,
+          this.users,
+        ).ensurePlayerCurrent(actorId))
+      )
+        throw new CoachFailure("OUTDATED", safeMessages.OUTDATED);
       answer = run.answer;
     } catch (error) {
       errorCode =
@@ -482,6 +500,15 @@ export class AiCoachService {
     try {
       const updated = await this.db.$transaction(async (tx) => {
         if (run && !errorCode) {
+          if (
+            !(await new FeedbackPrivacyPolicyService(
+              this.db,
+              this.users,
+            ).ensurePlayerCurrent(actorId))
+          ) {
+            errorCode = "OUTDATED";
+            answer = fallbackAnswer("OUTDATED");
+          }
           const [locked] = await tx.$queryRaw<
             PlayerFeedbackAnalysisProfile[]
           >`SELECT * FROM "PlayerFeedbackAnalysisProfile"

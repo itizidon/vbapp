@@ -197,7 +197,7 @@ const url = process.env.TEST_DATABASE_URL;
       await expect(service.invitation(token)).rejects.toThrow('Invalid or expired');
       await expect(service.submitGuest({ ...f.input, token })).rejects.toThrow('Invalid or expired');
     });
-    it("saves assigned drafts with submitter and guest identity without any rating contribution or event", async () => {
+    it("saves assigned drafts with authenticated submitter and clears guest identity without any rating contribution or event", async () => {
       const f = await fixture();
       const draft = await service.submitGuest(
         { ...f.input, token: f.link.token },
@@ -207,7 +207,7 @@ const url = process.env.TEST_DATABASE_URL;
         status: "PENDING",
         reviewerId: f.reviewer.id,
         submittedById: f.other.id,
-        guestName: "Prepared by guest",
+        guestName: null,
         feedbackLinkId: f.link.linkId,
         approvalRequired: true,
       });

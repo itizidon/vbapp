@@ -6,19 +6,24 @@ import {validate} from 'class-validator';
 import {CreateMatchInput} from '../src/common/inputs';
 
 describe('match participant creation',()=>{
- it('creates members and trimmed guests in one atomic nested write',async()=>{const db:any={match:{create:jest.fn().mockResolvedValue({id:'match'})}};await new MatchesService(db,{requireUsers:jest.fn().mockResolvedValue(new Map())} as never).create('owner',{memberIds:['owner','member'],guestNames:[' Taylor ']});expect(db.match.create).toHaveBeenCalledWith(expect.objectContaining({data:{createdById:'owner',status:'COMPLETED',playedAt:expect.any(Date),participants:{create:[{userId:'owner'},{userId:'member'},{guestName:'Taylor'}]}}}))});
+ it('creates pending registered invitations and accepted creator/guest rows atomically',async()=>{
+  const tx:any={$queryRaw:jest.fn().mockResolvedValue([]),match:{create:jest.fn().mockResolvedValue({id:'match'}),findUniqueOrThrow:jest.fn().mockResolvedValue({id:'match'})},matchParticipant:{count:jest.fn().mockResolvedValue(0),createMany:jest.fn()}};
+  const db:any={$transaction:jest.fn(fn=>fn(tx))};
+  await new MatchesService(db,{requireUsers:jest.fn().mockResolvedValue(new Map())} as never).create('owner',{memberIds:['owner','member'],guestNames:[' Taylor ']});
+  expect(tx.matchParticipant.createMany).toHaveBeenCalledWith({data:[{matchId:'match',userId:'owner',status:'ACCEPTED'},{matchId:'match',userId:'member',status:'PENDING',invitedById:'owner'},{matchId:'match',guestName:'Taylor'}]});
+ });
  it.each([{memberIds:['same','same']},{guestNames:['   ']},{guestNames:Array(51).fill('Guest')}])('rejects invalid rosters before writing',async input=>{const db:any={match:{create:jest.fn()}};await expect(new MatchesService(db,{requireUsers:jest.fn().mockResolvedValue(new Map())} as never).create('owner',input)).rejects.toBeInstanceOf(BadRequestException);expect(db.match.create).not.toHaveBeenCalled()});
  it('validates participant input shape and UUIDs',async()=>{const errors=await validate(plainToInstance(CreateMatchInput,{memberIds:['bad-id'],guestNames:[123]}));expect(errors.map(e=>e.property)).toEqual(expect.arrayContaining(['memberIds','guestNames']))});
 });
 describe('team rosters at creation',()=>{
  it('creates teams before assigning registered and guest participants in the transaction',async()=>{
-  const tx:any={match:{create:jest.fn().mockResolvedValue({id:'m'}),findUniqueOrThrow:jest.fn().mockResolvedValue({id:'m'})},matchTeam:{create:jest.fn().mockResolvedValueOnce({id:'t1'}).mockResolvedValueOnce({id:'t2'})},matchParticipant:{createMany:jest.fn()}};
+  const tx:any={$queryRaw:jest.fn().mockResolvedValue([]),match:{create:jest.fn().mockResolvedValue({id:'m'}),findUniqueOrThrow:jest.fn().mockResolvedValue({id:'m'})},matchTeam:{create:jest.fn().mockResolvedValueOnce({id:'t1'}).mockResolvedValueOnce({id:'t2'})},matchParticipant:{count:jest.fn().mockResolvedValue(0),createMany:jest.fn()}};
   const db:any={$transaction:jest.fn(fn=>fn(tx))};
   await new MatchesService(db,{requireUsers:jest.fn().mockResolvedValue(new Map())} as never).create('owner',{status:'SCHEDULED',playedAt:new Date('2020-01-01T12:00:00Z'),memberIds:['unassigned'],teams:[{name:' Sand ',score:0,memberIds:['owner']},{name:'Sea',score:21,guestNames:[' Taylor ']}]});
   expect(tx.match.create).toHaveBeenCalledWith({data:{createdById:'owner',status:'COMPLETED',playedAt:new Date('2020-01-01T12:00:00Z')}});
   expect(tx.matchTeam.create).toHaveBeenNthCalledWith(1,{data:{matchId:'m',teamNumber:1,name:'Sand',score:0}});
   expect(tx.matchTeam.create).toHaveBeenNthCalledWith(2,{data:{matchId:'m',teamNumber:2,name:'Sea',score:21}});
-  expect(tx.matchParticipant.createMany).toHaveBeenCalledWith({data:[{matchId:'m',userId:'unassigned'},{matchId:'m',teamId:'t1',userId:'owner'},{matchId:'m',teamId:'t2',guestName:'Taylor'}]});
+  expect(tx.matchParticipant.createMany).toHaveBeenCalledWith({data:[{matchId:'m',userId:'unassigned',status:'PENDING',invitedById:'owner'},{matchId:'m',teamId:'t1',userId:'owner',status:'ACCEPTED'},{matchId:'m',teamId:'t2',guestName:'Taylor'}]});
  });
  it('rejects a player repeated across teams before any writes',async()=>{const db:any={$transaction:jest.fn()};await expect(new MatchesService(db,{requireUsers:jest.fn().mockResolvedValue(new Map())} as never).create('owner',{teams:[{memberIds:['same']},{memberIds:['same']}]})).rejects.toBeInstanceOf(BadRequestException);expect(db.$transaction).not.toHaveBeenCalled()});
  it('validates nested team inputs',async()=>{const errors=await validate(plainToInstance(CreateMatchInput,{teams:[{name:'x'.repeat(101),memberIds:['bad-id']}]}));expect(errors.some(error=>error.property==='teams')).toBe(true)});

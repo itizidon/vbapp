@@ -1,3 +1,4 @@
+import { MatchInvitationsService } from "../../src/matches/invitations.service";
 import {
   TestDatabase,
   clerkId,
@@ -277,6 +278,7 @@ const url = process.env.TEST_DATABASE_URL;
         sportId,
         memberIds: [subject, other],
       });
+      await new MatchInvitationsService(db as never, users).respond(other, match.participants.find(p=>p.userId===other)!.id, true);
       const f = await feedback.submit(subject, {
         recipientId: other,
         sportId,
@@ -363,6 +365,8 @@ const url = process.env.TEST_DATABASE_URL;
         });
         expect(kept.recipientId).toBe(other);
         expect(kept.reviewerId).toMatch(/^deleted_/);
+        expect(await db.feedbackMatchClaim.count({where:{reviewerKey:`registered:${subject}`}})).toBe(0);
+        expect(await db.feedbackMatchClaim.findFirst({where:{feedbackId:f.id,matchId:match.id}})).toMatchObject({reviewerKey:`registered:${kept.reviewerId}`,recipientId:other});
         expect(kept.overallComment).toBeNull();
         expect(kept.ratings[0].comment).toBeNull();
         expect(kept.ratings[0].rating.toNumber()).toBe(4);

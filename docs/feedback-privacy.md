@@ -78,3 +78,9 @@ Rollback must preserve the new restrictions: disable paid workers and affected p
 - Tests: purpose/authority unit tests, PostgreSQL privacy and existing pipeline/Coach/approval/multi-match suites, frontend consent/receipt/policy/form tests, and browser checks across 320/375/768/1024/1440/1920 widths.
 
 The complete backend suite passed (273 tests, one opt-in live test skipped); the final targeted privacy run passed 16 checks including added moderation/timestamp cases. Frontend suite: 170 passed. Six browser viewport checks passed. Typechecks and backend build passed. Frontend production build passed with `--webpack`; the runner blocks Turbopack's CSS helper port/process creation. Frontend lint has no errors and six pre-existing warnings; backend lint cannot run because its existing eslint executable/dependency is missing. No real provider requests or paid backfill were run. The tested migration was applied only to the backed-up localhost development database.
+
+## Account preferences update
+
+The current account-wide controls and AI boundary checks supersede the old account coaching switch and repeated approval-card purpose checkboxes. See [account Feedback & Privacy](account-feedback-privacy.md) for safe defaults, legacy consent handling, audit recovery, current APIs and deployment order. Per-review withdrawal/guest receipts remain narrower restrictions; old permissions do not automatically opt an account into new purposes.
+
+The current [production rollout and one-time notice](privacy-rollout.md) retains artifacts in quarantine and provides separate explicit retention cleanup. It preserves original feedback/legacy permissions and records notice dismissal separately from opt-in.

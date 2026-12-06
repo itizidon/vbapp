@@ -1,3 +1,4 @@
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -126,6 +127,7 @@ export class CoachTools {
     signal: AbortSignal,
     onUsage?: (tokens: number) => void,
   ) {
+    if(!await new FeedbackPrivacyPolicyService(this.db).ensurePlayerCurrent(actorId))throw Error("Feedback privacy changed");
     if (
       args.from &&
       args.before &&
@@ -174,6 +176,7 @@ export class CoachTools {
     SELECT * FROM distinct_hits ORDER BY "submittedAt" DESC,"observationId" LIMIT ${limit}`);
       if (query) mode = "KEYWORD_FALLBACK";
     }
+    if(!await new FeedbackPrivacyPolicyService(this.db).ensurePlayerCurrent(actorId))throw Error("Feedback privacy changed");
     return {
       mode,
       observations: rows.map(mapRow),
@@ -186,12 +189,13 @@ export class CoachTools {
     sportId: string,
     ids: string[],
   ): Promise<CoachObservation[]> {
-    if (!ids.length) return [];
+    if (!ids.length || !await new FeedbackPrivacyPolicyService(this.db).ensurePlayerCurrent(actorId)) return [];
     const rows = await this.query<
       ObservationRow[]
     >(Prisma.sql`SELECT feedback_trust_classification(f) AS "trustClassification",o.id AS "observationId",f.id AS "feedbackId",f."createdAt" AS "submittedAt",o."themeId",t.name AS "themeName",o."skillId",o.sentiment,o.evidence
    FROM "EligibleFeedbackObservation" o JOIN "Feedback" f ON f.id=o."feedbackId" JOIN "AnalysisEligibleFeedback" a ON a.id=f.id JOIN "FeedbackTheme" t ON t.id=o."themeId"
    WHERE f."recipientId"=${actorId}::text AND f."sportId"=${sportId}::uuid AND o.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})`);
+    if(!await new FeedbackPrivacyPolicyService(this.db).ensurePlayerCurrent(actorId))return [];
     return rows.map(mapRow);
   }
 }

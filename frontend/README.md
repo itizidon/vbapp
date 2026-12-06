@@ -22,7 +22,7 @@ For Railway or another reverse proxy, set `FRONTEND_URL=https://your-frontend-do
 
 ## Navigation and pages
 
-There are four primary tabs: **Matches**, **Feedback**, **Analytics**, **Account**. Desktop/tablet use a compact top navigation; mobile uses safe-area-aware bottom navigation. Content is centered at a maximum width of 1152px.
+Desktop/tablet primary navigation is **Matches**, **Feedback**, **Approvals**, **Analytics**. Account Settings is in the avatar menu. Mobile uses a safe-area-aware **Matches / Feedback / Approvals / More** bottom bar; More contains Analytics, Account Settings, training and theme. Search collapses into a dialog below 1280px. Content is centered at a maximum width of 1152px. See [responsive navigation and test notes](../docs/responsive-navigation.md).
 
 - `/matches`: paginated matches the user organizes or participates in. Cards show available date, status, participants, teams, and scores, preserving score zero and absent scores. Creation defaults to the current local date/time and includes the organizer automatically. Members can be searched by username and guests added by name. The form has separate Team 1 and Team 2 sections, each with its score, player list, member search, and guest input. Players are added directly to that team and can be moved to the other team. Optional score inputs record each team’s result. The match, teams, and roster are saved atomically, with up to 50 participants.
 - `/matches/[matchId]`: permission-checked match information, participants, available teams/scores, actions to review registered participants, and the current user's received/submitted feedback for the match. Other players' private feedback is not exposed. Match feedback uses loaded pages and provides load-more actions.
@@ -165,6 +165,8 @@ The self-assessment and internal-rating cards now include five-axis skill radars
 
 Analytics now presents that profile over a locally hosted sunset beach court, with career statistics, a multicolor radar and interactive skill gauges. See [dashboard components, summary definitions, image provenance and verification](../docs/performance-dashboard.md). Restart the backend and frontend together to include the new authenticated `myPerformanceSummary` query; this redesign adds no migration or dependency.
 
-Feedback links now support optional reviewer assignment and read-only reviewer identity on the form. Account includes a one-card Pending Feedback Approvals queue. See [workflow, data/privacy rules, validation and migration instructions](../docs/feedback-approvals.md).
+Feedback links now support optional reviewer assignment and read-only reviewer identity on the form. The dedicated Approvals destination has URL-addressable Feedback Approvals and Match Invitations tabs; Account retains privacy/settings controls. See [workflow, data/privacy rules, validation and migration instructions](../docs/feedback-approvals.md).
 
 Feedback forms now use five illustrated skill cards followed by a review-and-submit screen. See [component files, existing image mappings, state, identity/approval behavior and verification](../docs/feedback-cards.md).
+
+Run `pnpm test:e2e:navigation` for the isolated responsive navigation browser suite (320, 360, 375, 390, 430, 768, 1024, 1440 and 1920px). Identity and API responses are mocked in this component harness; production authentication remains unchanged.

@@ -16,6 +16,7 @@ import { Button } from "./ui/button";
 import { PageHeader } from "./page-header";
 import { EmptyState, ErrorState, LoadingSkeleton, UserAvatar } from "./common";
 import { TopPlayerSearch } from "./top-player-search";
+import { PublicPlayerRatings } from "./public-player-ratings";
 import { MatchCard } from "./match-pages";
 export function PlayerHeader() {
   const user = useUser();
@@ -189,6 +190,7 @@ export function PlayerHistory({ id }: { id: string }) {
           <Link href="/matches">Go to your matches</Link>
         </Button>
       )}
+      {player.isPublic && <PublicPlayerRatings userId={id} />}
       {player.isPublic && <MatchDateFilter value={range} onApply={setRange} />}
       {!player.isPublic ? (
         <section className="panel space-y-3">

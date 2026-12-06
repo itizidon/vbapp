@@ -19,7 +19,7 @@ export class ApprovalMatchModel {
 }
 @ObjectType()
 export class PendingApprovalModel extends FeedbackModel {
-  @Field() recipientUsername!: string;
+  @Field() declare recipientUsername: string;
   @Field(() => ApprovalMatchModel, { nullable: true })
   match?: ApprovalMatchModel;
   @Field(() => [ApprovalRatingModel]) declare ratings: ApprovalRatingModel[];
@@ -34,7 +34,7 @@ export class PendingApprovalsPage {
 @ObjectType()
 export class ApprovalPreviewModel {
   @Field(() => ID) id!: string;
-  @Field() recipientUsername!: string;
+  @Field() declare recipientUsername: string;
   @Field(() => GraphQLISODateTime) createdAt!: Date;
   @Field(() => FeedbackStatus) status!: FeedbackStatus;
   @Field(() => Int) ratedSkillCount!: number;

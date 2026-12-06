@@ -1,3 +1,5 @@
+import {readPerformanceTrends} from "./trends.query";
+import {PerformanceTrendInput} from "./trends.models";
 import { privateAnalyticsWhere } from "../feedback/private-eligibility";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { isUUID } from "class-validator";
@@ -118,6 +120,7 @@ export function summarizePerformance(matches: ScoredMatch[]) {
 @Injectable()
 export class DashboardService {
   constructor(private db: PrismaService) {}
+  trends(actor:string,input:PerformanceTrendInput={}) { return readPerformanceTrends(this.db,actor,input); }
   async performanceSummary(actor: string) {
     return this.db.$transaction(
       async (tx) => {
@@ -126,13 +129,13 @@ export class DashboardService {
             sport: { slug: "beach-volleyball" },
             status: "COMPLETED",
             playedAt: { lte: new Date() },
-            participants: { some: { userId: actor, teamId: { not: null } } },
+            participants: { some: { userId: actor, status: "ACCEPTED", teamId: { not: null } } },
           },
           select: {
             playedAt: true,
             teams: { select: { id: true, score: true } },
             participants: {
-              where: { userId: actor },
+              where: { userId: actor, status: "ACCEPTED" },
               select: { teamId: true },
             },
           },
@@ -212,12 +215,12 @@ export class DashboardService {
           sport: { slug: "beach-volleyball" },
           playedAt: { ...(from ? { gte: from } : {}), lt: end },
           status: { notIn: ["CANCELLED", "IN_PROGRESS"] },
-          participants: { some: { userId: actor, teamId: { not: null } } },
+          participants: { some: { userId: actor, status: "ACCEPTED", teamId: { not: null } } },
         },
         select: {
           playedAt: true,
           teams: { select: { id: true, score: true } },
-          participants: { where: { userId: actor }, select: { teamId: true } },
+          participants: { where: { userId: actor, status: "ACCEPTED" }, select: { teamId: true } },
         },
       }),
       this.db.$queryRaw<RatingDay[]>(Prisma.sql`

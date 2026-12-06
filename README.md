@@ -104,3 +104,15 @@ See [coach video uploads and real movement comparison](docs/video-technique-comp
 Google/Facebook sign-in, account linking, verified-email onboarding and password recovery setup: [Social authentication](docs/social-auth.md). Provider credentials and rollout steps are required before enabling either provider.
 
 Email verification for new accounts: [flow, local testing, Resend/Cloudflare/Railway setup](docs/email-verification.md).
+
+Registered match players now confirm participation through the existing bell. See [match invitations, deployment and two-account testing](docs/match-invitations.md).
+
+Account-wide Feedback & Privacy switches, disclosure/AI enforcement, audit recovery and rollout: [account feedback privacy](docs/account-feedback-privacy.md).
+
+Production-safe privacy defaults, one-time notice, retained-artifact quarantine and exact manual rollout sequence: [privacy rollout](docs/privacy-rollout.md).
+
+Guest and registered reviewer submission privacy: [workflow and migration notes](docs/guest-reviewer-privacy.md).
+
+Personal match feedback tabs, duplicate prevention, and the read-only historical audit: [Match feedback identity](docs/match-feedback-identity.md).
+
+Analytics tabs, private All Received trends, eligibility and validation: [Analytics redesign](docs/analytics-trends.md).

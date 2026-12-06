@@ -1,3 +1,4 @@
+import { guestPurpose } from "./guest-authorization";
 import type { Feedback } from "@prisma/client";
 import { PRIVACY_NOTICE_VERSION, PENDING_AI_NOTICE_VERSION } from "./privacy";
 export type FeedbackTrust =
@@ -35,7 +36,7 @@ export function feedbackTrust(f: Review): FeedbackTrust {
 export function isEligibleForInternalRating(f: Review): boolean {
   return !!f.submittedAt && f.status === "PUBLISHED" && hasReviewerApproval(f);
 }
-type AiReview = Review &
+type AiReview = Review & Partial<Pick<Feedback,"guestSubmissionAuthorization">> &
   Pick<
     Feedback,
     | "privateAnalyticsAllowed"
@@ -47,6 +48,7 @@ type AiReview = Review &
     | "pendingAiConsentAt"
     | "pendingAiNoticeVersion"
   >;
+/** Source/trust predicate only. External processing MUST use FeedbackPrivacyPolicyService (live author + recipient and audit gates). */
 export function isEligibleForAiAnalysis(
   f: AiReview,
   context: {
@@ -67,11 +69,13 @@ export function isEligibleForAiAnalysis(
         f.pendingAiAllowed &&
         !!f.pendingAiConsentAt &&
         f.pendingAiNoticeVersion === PENDING_AI_NOTICE_VERSION)) &&
+    ((!f.reviewerId && guestPurpose(f.guestSubmissionAuthorization,"EXTERNAL_AI_COACHING")) ||
+      ((!!f.reviewerId || !f.guestSubmissionAuthorization) && (
     f.privateAnalyticsAllowed &&
     !!f.privateAnalyticsConsentAt &&
     f.privateCoachingAllowed &&
     !!f.privateCoachingConsentAt &&
-    f.privacyNoticeVersion === PRIVACY_NOTICE_VERSION &&
+    f.privacyNoticeVersion === PRIVACY_NOTICE_VERSION ))) &&
     context.recipientCoachingEnabled &&
     ["volleyball", "beach-volleyball"].includes(context.sportSlug) &&
     ["ALLOW", "UNASSESSED"].includes(context.moderation)

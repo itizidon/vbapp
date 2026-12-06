@@ -1,4 +1,4 @@
-import { clerkCoachingAllowed } from "../auth/clerk/privacy";
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import { Prisma, PrismaClient } from "@prisma/client";
 import {
   ANALYSIS_CONFIG as C,
@@ -74,7 +74,7 @@ export async function readOwnAnalysisProfile(
   actorId: string,
   sportId: string,
 ) {
-  if (!(await clerkCoachingAllowed(actorId)))
+  if (!(await new FeedbackPrivacyPolicyService(db).ensurePlayerCurrent(actorId)))
     return { state: "STALE" as const, data: null };
   const row = await db.playerFeedbackAnalysisProfile.findUnique({
     where: { userId_sportId: { userId: actorId, sportId } },
@@ -90,7 +90,7 @@ export async function rebuildOneProfile(
   asOf = new Date(),
   force = true,
 ): Promise<boolean> {
-  if (!(await clerkCoachingAllowed(userId))) return false;
+  if (!(await new FeedbackPrivacyPolicyService(db).ensurePlayerCurrent(userId))) return false;
   if (!Number.isFinite(asOf.getTime()))
     throw new Error("Invalid analysis timestamp");
   await db.playerFeedbackAnalysisProfile.upsert({
@@ -351,6 +351,7 @@ export async function rebuildOneProfile(
             partial,
           ),
         };
+        if (!await new FeedbackPrivacyPolicyService(db).ensurePlayerCurrent(userId)) return false;
         const updated = await tx.playerFeedbackAnalysisProfile.updateMany({
           where: { userId, sportId, revision: row.revision },
           data: {

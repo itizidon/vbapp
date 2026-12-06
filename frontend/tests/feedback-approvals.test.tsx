@@ -6,6 +6,8 @@ import { ApprovalsPage as PendingFeedbackApprovals } from "../src/components/app
 import type { ApprovalCard } from "../src/lib/approvals";
 import { ReviewerPicker } from "../src/components/reviewer-picker";
 import { FeedbackSubmissionForm } from "../src/components/feedback-form";
+// This suite isolates feedback decisions; invitation workflows have their own tests.
+vi.mock("../src/components/match-invitations-panel",()=>({MatchInvitationsPanel:()=>null}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/f/opaque-token",
@@ -317,7 +319,7 @@ it("shows assigned reviewer read-only and submits a pending draft through the in
     recipientId: "recipient",
     sportId: "sport",
     token: "opaque-token",
-    guestName: "SignedInPreparer",
+    asGuest: false,
   });
   expect(sent.variables.input).not.toHaveProperty("reviewerId");
   expect(sent.variables.input).not.toHaveProperty("status");

@@ -1,4 +1,6 @@
 "use client";
+import {MatchFeedbackTabs} from "./match-feedback-tabs";
+import { SharedFeedbackComments } from "./shared-feedback-comments";
 import Link from "next/link";
 import { useState } from "react";
 import { EMPTY_DATE_RANGE } from "@/lib/match-date-range";
@@ -18,14 +20,13 @@ import {
   useMatches,
   useMatch,
   useUser,
-  useFeedback,
-  useSubmittedFeedback,
 } from "@/lib/hooks";
 import { gql } from "@/lib/api";
 import {
   matchTitle,
   matchDate,
   participantName,
+  isConfirmedParticipant, participationLabel,
   teamResult,
   playerMatchResult,
 } from "@/lib/matches";
@@ -36,7 +37,6 @@ import { EditMatchDialog } from "./edit-match-dialog";
 import { CreateMatchDialog } from "./create-match-dialog";
 import { PageHeader } from "./page-header";
 import { ErrorState, LoadingSkeleton, EmptyState, Pending } from "./common";
-import { FeedbackCard } from "./feedback-card";
 import { FeedbackRequestDialog } from "./feedback-request-dialog";
 export function MatchCard({
   match,
@@ -79,7 +79,7 @@ export function MatchCard({
           : scored
             ? "Result recorded"
             : "No result yet";
-  const players = match.participants ?? [];
+  const players = (match.participants ?? []).filter(p=>p.status!=="CANCELED");
   const teams = match.teams ?? [];
   const unassigned = players.filter(
     (player) => !teams.some((team) => team.id === player.teamId),
@@ -104,10 +104,10 @@ export function MatchCard({
         </p>
         <p>
           <Users size={16} className="shrink-0" />
-          {match.participants?.length ?? 0}{" "}
-          {(match.participants?.length ?? 0) === 1
+          {players.filter(isConfirmedParticipant).length}{" "}
+          {players.filter(isConfirmedParticipant).length === 1
             ? "participant"
-            : "participants"}
+            : "confirmed participants"}
         </p>
       </div>
       {teams.length > 0 && (
@@ -269,8 +269,6 @@ export function MatchDetails({ id }: { id: string }) {
   const detail = useMatch(id);
   const user = useUser();
   const catalog = useCatalog();
-  const received = useFeedback(true, "all", EMPTY_DATE_RANGE, id);
-  const submitted = useSubmittedFeedback(true, id);
   const client = useQueryClient();
   const join = useMutation({
     mutationFn: () =>
@@ -309,17 +307,7 @@ export function MatchDetails({ id }: { id: string }) {
   const me = user.data!.me;
   const participants = match.participants ?? [];
   const teams = match.teams ?? [];
-  const participating = participants.some((p) => p.userId === me.id);
-  const visible = [
-    ...new Map(
-      [...(received.data?.rows ?? []), ...(submitted.data?.rows ?? [])]
-        .filter(
-          (f) =>
-            f.matchId === id || f.matches?.some((match) => match.id === id),
-        )
-        .map((f) => [f.id, f]),
-    ).values(),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const participating = participants.some((p) => p.userId === me.id && isConfirmedParticipant(p));
   return (
     <>
       <Link
@@ -345,8 +333,8 @@ export function MatchDetails({ id }: { id: string }) {
           </div>
           <p className="subtle mt-3">
             {match.sportId ? "Beach Volleyball" : "Sport not specified"} ·{" "}
-            {participants.length}{" "}
-            {participants.length === 1 ? "participant" : "participants"}
+            {participants.filter(isConfirmedParticipant).length}{" "}
+            confirmed participants
           </p>
           {teams.length > 0 && (
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -364,7 +352,7 @@ export function MatchDetails({ id }: { id: string }) {
                   <p className="subtle break-anywhere mt-2 text-xs">
                     {participants
                       .filter((p) => p.teamId === team.id)
-                      .map((p) => participantName(p, me))
+                      .map((p) => `${participantName(p, me)}${isConfirmedParticipant(p) ? "" : ` (${participationLabel(p)})`}`)
                       .join(", ") || "No assigned players"}
                   </p>
                 </div>
@@ -384,6 +372,7 @@ export function MatchDetails({ id }: { id: string }) {
                   <div className="min-w-0">
                     <p className="break-anywhere font-semibold">
                       {participantName(p, me)}
+                      <span className="subtle ml-2 text-xs">{participationLabel(p)}</span>
                     </p>
                     {p.teamId && (
                       <p className="subtle text-xs">
@@ -392,7 +381,7 @@ export function MatchDetails({ id }: { id: string }) {
                       </p>
                     )}
                   </div>
-                  {p.userId && p.userId !== me.id && (
+                  {p.userId && p.userId !== me.id && isConfirmedParticipant(p) && (
                     <Button variant="outline" asChild>
                       <Link
                         href={`/give-feedback/${p.userId}?${new URLSearchParams({ match: id, returnTo: `/matches/${id}` })}`}
@@ -427,74 +416,9 @@ export function MatchDetails({ id }: { id: string }) {
             </div>
           )}
         </section>
-        <section>
-          <div className="mb-4">
-            <h2>Match feedback</h2>
-            <p className="subtle mt-1 text-xs">
-              Your received and submitted feedback for this match. Load older
-              feedback to see more.
-            </p>
-          </div>
-          {received.error && (
-            <ErrorState
-              error={received.error}
-              retry={() => received.refetch()}
-            />
-          )}{" "}
-          {submitted.error && (
-            <ErrorState
-              error={submitted.error}
-              retry={() => submitted.refetch()}
-            />
-          )}{" "}
-          {received.isPending || submitted.isPending ? (
-            <LoadingSkeleton />
-          ) : visible.length ? (
-            <div className="grid gap-4">
-              {visible.map((f) => (
-                <FeedbackCard
-                  key={f.id}
-                  feedback={f}
-                  skills={catalog.data!.sports.flatMap((s) => s.skills)}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="panel">
-              <EmptyState title="No visible feedback for this match">
-                Ask someone you played with for their perspective.
-              </EmptyState>
-            </div>
-          )}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {received.hasNextPage && (
-              <Button
-                variant="outline"
-                onClick={() => received.fetchNextPage()}
-                disabled={received.isFetchingNextPage}
-              >
-                {received.isFetchingNextPage ? (
-                  <Pending label="Loading received feedback…" />
-                ) : (
-                  "Load older received feedback"
-                )}
-              </Button>
-            )}
-            {submitted.hasNextPage && (
-              <Button
-                variant="outline"
-                onClick={() => submitted.fetchNextPage()}
-                disabled={submitted.isFetchingNextPage}
-              >
-                {submitted.isFetchingNextPage ? (
-                  <Pending label="Loading submitted feedback…" />
-                ) : (
-                  "Load older submitted feedback"
-                )}
-              </Button>
-            )}
-          </div>
-        </section>
+        <SharedFeedbackComments matchId={id} />
+        <MatchFeedbackTabs matchId={id} skills={catalog.data!.sports.flatMap(s=>s.skills)}/>
+
       </div>
     </>
   );

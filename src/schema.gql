@@ -71,6 +71,14 @@ type AverageSkillRating {
   skillId: ID!
 }
 
+type BulkDecisionResult {
+  code: String!
+  id: ID!
+  message: String!
+  outcome: String!
+  status: String
+}
+
 type CoachAnswerModel {
   evidence: [CoachEvidenceModel!]!
   generalSuggestions: [String!]!
@@ -410,12 +418,21 @@ type FeedbackInvitationModel {
   approvalRequired: Boolean!
   assignedReviewer: MemberModel
   guestSession: Boolean!
+  guestSubmissionNotice: GuestSubmissionNoticeModel
   match: InvitedMatchModel
   matches: [InvitedMatchModel!]!
   recipientId: ID!
   recipientUsername: String!
   reviewMode: FeedbackReviewMode!
   sport: SportModel!
+}
+
+type FeedbackMatchConflict {
+  canView: Boolean!
+  description: String
+  feedbackId: ID
+  matchId: ID!
+  playedAt: DateTime
 }
 
 type FeedbackMatchReference {
@@ -427,6 +444,7 @@ type FeedbackMatchReference {
 type FeedbackModel {
   analyticsAllowed: Boolean!
   approvedAt: DateTime
+  canApproveGuestCommentSharing: Boolean!
   createdAt: DateTime!
   evidenceAllowed: Boolean!
   guestName: String
@@ -445,6 +463,7 @@ type FeedbackModel {
   publicConsentAt: DateTime
   ratings: [FeedbackRatingModel!]
   recipientId: ID!
+  recipientUsername: String
   rejectedAt: DateTime
   rejectionReason: String
   reviewerId: ID
@@ -465,6 +484,22 @@ input FeedbackPrivacyInput {
   privateAnalyticsAllowed: Boolean
   privateCoachingAllowed: Boolean
   publicAnalyticsAllowed: Boolean
+}
+
+type FeedbackPrivacyNoticeModel {
+  dismissedAt: String
+  preferences: FeedbackPrivacyPreferencesModel!
+  reviewedAt: String
+  shouldShow: Boolean!
+  version: Int!
+}
+
+type FeedbackPrivacyPreferencesModel {
+  allowAiAnalysisOfReceivedFeedback: Boolean!
+  allowAiAnalysisOfWrittenFeedback: Boolean!
+  showApprovedFeedback: Boolean!
+  showPublicSkillRatings: Boolean!
+  updatedAt: String
 }
 
 type FeedbackRatingModel {
@@ -618,6 +653,15 @@ type GuestInvitePayload {
   token: String!
 }
 
+type GuestSubmissionNoticeModel {
+  aiActionAvailable: Boolean!
+  authorizationToken: String!
+  context: String!
+  termsVersion: String!
+  text: String!
+  version: String!
+}
+
 type IndividualCategoryFeedback {
   id: ID!
   rating: Float!
@@ -662,6 +706,41 @@ input MatchCreationTeamInput {
   score: Int
 }
 
+type MatchInvitationModel {
+  canceledAt: DateTime
+  createdAt: DateTime!
+  id: ID!
+  inviteeId: ID!
+  inviterId: ID!
+  inviterUsername: String!
+  match: MatchInvitationSummary!
+  matchId: ID!
+  readAt: DateTime
+  respondedAt: DateTime
+  status: MatchParticipationStatus!
+  teamNumber: Int
+  type: String!
+}
+
+type MatchInvitationPage {
+  items: [MatchInvitationModel!]!
+  nextCursor: ID
+  totalCount: Int!
+}
+
+type MatchInvitationSummary {
+  description: String
+  id: ID!
+  playedAt: DateTime
+  sportName: String
+  teams: [MatchInvitationTeam!]!
+}
+
+type MatchInvitationTeam {
+  score: Int
+  teamNumber: Int!
+}
+
 type MatchModel {
   createdAt: DateTime!
   createdById: ID!
@@ -679,13 +758,22 @@ type MatchParticipantModel {
   guestName: String
   id: ID!
   matchId: ID!
+  status: MatchParticipationStatus!
   teamId: ID
   user: MemberModel
   userId: ID
 }
 
+enum MatchParticipationStatus {
+  ACCEPTED
+  CANCELED
+  DECLINED
+  PENDING
+}
+
 input MatchReviewInput {
   analyticsAllowed: Boolean
+  authorCommentSharingAllowed: Boolean
   evidenceAllowed: Boolean
   matchId: ID
   overallComment: String
@@ -718,14 +806,21 @@ type MemberModel {
 }
 
 type Mutation {
+  acceptMatchInvitation(invitationId: ID!): MatchInvitationModel!
   addGuestMatchParticipant(input: AddGuestParticipantInput!): MatchParticipantModel!
   addMatchParticipant(input: AddParticipantInput!): MatchParticipantModel!
   approveFeedback(feedbackId: ID!): FeedbackModel!
+  approveGuestCommentSharing(feedbackId: ID!): FeedbackModel!
   archiveDrill(id: ID!): DrillModel!
   archiveReferenceVideo(id: ID!): DrillReferenceVideoModel!
   archiveSkillTreeNode(id: ID!): SkillTreeNodeModel!
   askAiCoach(input: AskAiCoachInput!): CoachMessageModel!
   assignParticipantToTeam(participantId: ID!, teamId: ID): MatchParticipantModel!
+  bulkAcceptMatchInvitations(invitationIds: [ID!]!): [BulkDecisionResult!]!
+  bulkApproveFeedback(feedbackIds: [ID!]!): [BulkDecisionResult!]!
+  bulkDeclineMatchInvitations(invitationIds: [ID!]!): [BulkDecisionResult!]!
+  bulkRejectFeedback(feedbackIds: [ID!]!): [BulkDecisionResult!]!
+  cancelMatchInvitation(invitationId: ID!): MatchInvitationModel!
   completePlayerOnboarding(input: PlayerOnboardingInput!): UserModel!
   configureDrillMotion(config: TrainingJSON!, drillId: ID!): Boolean!
   configureReferenceCoverage(config: TrainingJSON!, id: ID!): Boolean!
@@ -741,13 +836,16 @@ type Mutation {
   createSkillTreeNode(input: CreateSkillTreeNodeInput!): SkillTreeNodeModel!
   createTechniqueCheckpoint(input: CreateTechniqueCheckpointInput!): TechniqueCheckpointModel!
   createTechniqueVariant(input: CreateDrillTechniqueVariantInput!): DrillTechniqueVariantModel!
+  declineMatchInvitation(invitationId: ID!): MatchInvitationModel!
   deleteDrillRecommendationRule(id: ID!): Boolean!
   deleteFeedback(id: ID!): FeedbackModel!
   deleteMatch(id: ID!): MatchModel!
   deleteMyDrillVideoSubmission(id: ID!): Boolean!
   deleteReferenceVideo(id: ID!): Boolean!
+  dismissFeedbackPrivacyNotice(version: Int!): FeedbackPrivacyNoticeModel!
   finalizeDrillVideoUpload(id: ID!): DrillVideoSubmissionModel!
   finalizeReferenceVideoUpload(id: ID!): DrillReferenceVideoModel!
+  markMatchInvitationRead(invitationId: ID!): MatchInvitationModel!
   moveParticipantToTeam(participantId: ID!, teamId: ID!): MatchParticipantModel!
   recordDrillCompletion(drillId: ID!): Boolean!
   rejectFeedback(feedbackId: ID!, reason: String): FeedbackModel!
@@ -771,6 +869,7 @@ type Mutation {
   updateDrillRecommendationRule(id: ID!, input: UpdateDrillRecommendationRuleInput!): DrillRecommendationRuleModel!
   updateFeedback(input: UpdateFeedbackInput!): FeedbackModel!
   updateFeedbackPrivacy(input: FeedbackPrivacyInput!): FeedbackModel!
+  updateFeedbackPrivacyPreferences(input: UpdateFeedbackPrivacyPreferencesInput!): FeedbackPrivacyPreferencesModel!
   updateMatch(input: UpdateMatchInput!): MatchModel!
   updateMatchTeam(input: UpdateTeamInput!): MatchTeamModel!
   updateMySkillProgress(skillId: ID!, state: String!): TrainingJSON!
@@ -790,6 +889,7 @@ type Mutation {
 type PendingApprovalModel {
   analyticsAllowed: Boolean!
   approvedAt: DateTime
+  canApproveGuestCommentSharing: Boolean!
   createdAt: DateTime!
   evidenceAllowed: Boolean!
   guestName: String
@@ -837,6 +937,41 @@ type PerformanceSummary {
   winRate: Float
 }
 
+input PerformanceTrendInput {
+  aggregation: String! = "DAILY_AVERAGE"
+  before: DateTime
+  compareApprovedVsAll: Boolean! = false
+  cursor: String
+  feedbackSource: String! = "ALL_RECEIVED"
+  feedbackStatuses: [String!]
+  from: DateTime
+  limit: Int! = 100
+  metric: String! = "SKILL_RATINGS"
+  period: String! = "1M"
+  rollingDays: Int! = 7
+  skillCategories: [ID!]
+  timeZone: String! = "UTC"
+}
+
+type PerformanceTrends {
+  before: DateTime!
+  categories: [SkillModel!]!
+  feedbackSource: String!
+  from: DateTime
+  nextCursor: String
+  points: [TrendPoint!]!
+  reviews: [TrendReviewPoint!]!
+  summaries: [TrendSummary!]!
+  timeZone: String!
+  wins: [TrendWinPoint!]!
+}
+
+type PersonalMatchFeedbackPage {
+  items: [FeedbackModel!]!
+  nextCursor: ID
+  totalCount: Int!
+}
+
 type PlayerDirectoryModel {
   id: ID!
   isPublic: Boolean!
@@ -880,6 +1015,9 @@ type Query {
   internalRatingSummary(sportId: ID!, userId: ID!): InternalRatingSummaryModel!
   internalRatings(sportId: ID!, userId: ID!): [InternalSkillRatingModel!]!
   match(id: ID!): MatchModel
+  matchFeedbackComments(cursor: ID, matchId: ID!): SharedCommentPage!
+  matchInvitation(invitationId: ID!): MatchInvitationModel!
+  matchInvitationsForMatch(matchId: ID!): [MatchInvitationModel!]!
   matchResults(matchId: ID!): MatchModel
   me: UserModel!
   members(search: String!): [MemberModel!]!
@@ -891,9 +1029,18 @@ type Query {
   myDrillVideoSubmissions(after: ID, limit: Int! = 20): [DrillVideoSubmissionModel!]!
   myFeedbackAnalysisProfile(sportId: ID!): FeedbackAnalysisResult!
   myFeedbackApprovals(cursor: ID, status: FeedbackStatus! = PENDING): PendingApprovalsPage!
+  myFeedbackPrivacyNotice: FeedbackPrivacyNoticeModel!
+  myFeedbackPrivacyPreferences: FeedbackPrivacyPreferencesModel!
+  myMatchFeedback(cursor: ID, direction: String!, matchId: ID!): PersonalMatchFeedbackPage!
+  myMatchFeedbackConflicts(matchIds: [ID!]!, recipientId: ID!): [FeedbackMatchConflict!]!
+  myMatchInvitationNotifications: [MatchInvitationModel!]!
+  myMatchInvitations(cursor: ID, status: MatchParticipationStatus! = PENDING): MatchInvitationPage!
   myPendingApprovalCount: Int!
   myPendingFeedbackApprovals(cursor: ID): PendingApprovalsPage!
+  myPendingMatchInvitationCount: Int!
+  myPendingMatchInvitations(cursor: ID): MatchInvitationPage!
   myPerformanceSummary: PerformanceSummary!
+  myPerformanceTrends(filters: PerformanceTrendInput): PerformanceTrends!
   myRecentPendingApprovals: [ApprovalPreviewModel!]!
   mySelfAssessments: [SelfAssessmentModel!]!
   mySkillAnalysis(sportId: ID!): FeedbackSkillAnalysisResult!
@@ -903,6 +1050,7 @@ type Query {
   playerMatches(cursor: String, playedBefore: DateTime, playedFrom: DateTime, userId: ID!): [MatchModel!]!
   playerProfile(id: ID!): PlayerDirectoryModel!
   playerSuggestions(search: String!): [PlayerDirectoryModel!]!
+  publicPlayerSkillRatings(sportId: ID!, userId: ID!): [SharedSkillRating!]!
   receivedFeedback(createdBefore: DateTime, createdFrom: DateTime, cursor: String, matchId: ID, matchOnly: Boolean): [FeedbackModel!]!
   referenceVideoJobs(id: ID!): [VideoProcessingJobModel!]!
   referenceVideoPlayback(id: ID!): TrainingPlayback!
@@ -1011,6 +1159,30 @@ type SelfVsPeerRating {
   skillId: ID!
 }
 
+type SharedComment {
+  guestDisplayName: String
+  id: ID!
+  overallComment: String
+  recipientUsername: String!
+  skills: [SharedSkillComment!]!
+}
+
+type SharedCommentPage {
+  items: [SharedComment!]!
+  nextCursor: ID
+}
+
+type SharedSkillComment {
+  comment: String!
+  name: String!
+}
+
+type SharedSkillRating {
+  name: String!
+  rating: Float!
+  skillId: ID!
+}
+
 type SkillModel {
   active: Boolean!
   description: String
@@ -1083,8 +1255,13 @@ type SportModel {
 
 input SubmitFeedbackInput {
   analyticsAllowed: Boolean
+  asGuest: Boolean
   assignedReviewerId: ID
+  authorCommentSharingAllowed: Boolean
   evidenceAllowed: Boolean
+  guestName: String
+  guestNoticeToken: String
+  guestSubmissionAction: String
   matchId: ID
   overallComment: String
   privacyNoticeVersion: String
@@ -1100,16 +1277,23 @@ input SubmitFeedbackRequestInput {
   asGuest: Boolean
   assignedReviewerId: ID
   guestName: String
+  guestNoticeToken: String
+  guestSubmissionAction: String
   reviews: [MatchReviewInput!]!
+  selectedMatchIds: [ID!]
   submissionId: ID!
   token: String!
 }
 
 input SubmitGuestFeedbackInput {
   analyticsAllowed: Boolean
+  asGuest: Boolean
   assignedReviewerId: ID
+  authorCommentSharingAllowed: Boolean
   evidenceAllowed: Boolean
   guestName: String
+  guestNoticeToken: String
+  guestSubmissionAction: String
   matchId: ID
   overallComment: String
   privacyNoticeVersion: String
@@ -1216,6 +1400,41 @@ input TrainingVideoUploadInput {
   techniqueVariantId: ID
 }
 
+type TrendPoint {
+  average: Float!
+  count: Int!
+  dataset: String!
+  date: String!
+  skillId: ID!
+}
+
+type TrendReviewPoint {
+  feedbackId: ID!
+  matchIds: [ID!]!
+  rating: Float!
+  skillId: ID!
+  status: String!
+  submittedAt: DateTime!
+}
+
+type TrendSummary {
+  average: Float
+  dataset: String!
+  observationCount: Int!
+  reviewCount: Int!
+}
+
+type TrendWinPoint {
+  date: String!
+  losses: Int!
+  rateLosses: Int!
+  rateWins: Int!
+  scoredMatches: Int!
+  ties: Int!
+  winRate: Float
+  wins: Int!
+}
+
 input UpdateCoachingSituationInput {
   categoryId: ID
   description: String
@@ -1273,6 +1492,15 @@ input UpdateFeedbackInput {
   overallComment: String
   ratings: [RatingInput!]
   status: FeedbackStatus
+}
+
+input UpdateFeedbackPrivacyPreferencesInput {
+  allowAiAnalysisOfReceivedFeedback: Boolean
+  allowAiAnalysisOfWrittenFeedback: Boolean
+  requestId: String
+  reviewNoticeVersion: Int
+  showApprovedFeedback: Boolean
+  showPublicSkillRatings: Boolean
 }
 
 input UpdateMatchInput {

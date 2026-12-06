@@ -33,6 +33,8 @@ export interface Rating {
   comment?: string | null;
 }
 export interface Feedback {
+  recipientUsername?:string|null;
+  canApproveGuestCommentSharing?:boolean;
   matches?: {
     id: string;
     description?: string | null;
@@ -93,6 +95,7 @@ export interface Member {
   username: string;
 }
 export interface MatchParticipant {
+  status?: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELED";
   user?: Member | null;
   id: string;
   matchId: string;

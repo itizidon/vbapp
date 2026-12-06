@@ -10,7 +10,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:live": "node --env-file=.env.local scripts/live-smoke.mjs"
+    "test:live": "node --env-file=.env.local scripts/live-smoke.mjs",
+    "test:e2e:bulk": "playwright test --config=playwright.bulk.config.ts",
+    "test:e2e:navigation": "playwright test --config=playwright.navigation.config.ts",
+    "test:e2e:match-feedback": "playwright test --config=playwright.match-feedback.config.ts",
+    "test:e2e:analytics": "playwright test --config=playwright.analytics.config.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.6",
@@ -45,7 +49,8 @@
     "prettier": "^3.9.10",
     "tailwindcss": "latest",
     "typescript": "latest",
-    "vitest": "latest"
+    "vitest": "latest",
+    "vite": "^8.3.6"
   },
   "type": "module"
 }

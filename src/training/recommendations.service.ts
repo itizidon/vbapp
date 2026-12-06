@@ -1,3 +1,4 @@
+import { FeedbackPrivacyPolicyService } from "../privacy/policy";
 import { calculateAge } from "../common/player-profile";
 import { privatePlayer } from "../auth/clerk/metadata";
 import {
@@ -126,9 +127,7 @@ export class TrainingRecommendations {
           select: { drillId: true },
           distinct: ["drillId"],
         }),
-        this.db.playerFeedbackAnalysisProfile.findUnique({
-          where: { userId_sportId: { userId, sportId: sport.id } },
-        }),
+        Promise.resolve(null),
         this.db.drill.findMany({
           where: {
             status: "PUBLISHED",
@@ -157,9 +156,18 @@ export class TrainingRecommendations {
     if (drills.length > 500)
       throw new BadRequestException("Narrow recommendation scope");
     const pref = training ? parse(trainingProfileSchema, training.data) : null;
+    const permitted = await new FeedbackPrivacyPolicyService(
+      this.db,
+      this.access.users,
+    ).ensurePlayerCurrent(userId);
+    const current = permitted
+      ? await this.db.playerFeedbackAnalysisProfile.findUnique({
+          where: { userId_sportId: { userId, sportId: sport.id } },
+        })
+      : null;
     const profile =
-      cache && cachedProfileReady(cache)
-        ? (cache.data as unknown as FeedbackAnalysisProfile)
+      current && cachedProfileReady(current)
+        ? (current.data as unknown as FeedbackAnalysisProfile)
         : null;
     const lookup = (f: any): FactEvidence => {
       const unknown = { value: null, source: "UNKNOWN" };

@@ -1,3 +1,4 @@
+import { feedbackPreferences } from "../../privacy/preferences";
 import {
   calculateAge,
   validatePlayerProfile,
@@ -186,7 +187,7 @@ export class ClerkUserService {
           ? null
           : Math.round(profile.heightInches * 2.54),
       onboardingComplete: publicPlayer(user).onboardingComplete,
-      aiCoachingEnabled: profile.aiCoachingEnabled,
+      aiCoachingEnabled: feedbackPreferences(user).allowAiAnalysisOfReceivedFeedback,
     };
   }
   async search(query: string, limit = 5, cursor?: string) {

@@ -132,6 +132,8 @@ const url = process.env.TEST_DATABASE_URL;
         ...input(),
         token: link.token,
         guestName: "Same name",
+        guestNoticeToken:(await service.invitation(link.token)).guestSubmissionNotice!.authorizationToken,
+        guestSubmissionAction:"SUBMIT_WITH_AI_COACHING",
       });
     };
     const pending = async () => {
@@ -282,7 +284,7 @@ const url = process.env.TEST_DATABASE_URL;
       expect((await eligibility(f.id)).ai).toBe(false);
       await db.feedback.update({
         where: { id: f.id },
-        data: { submittedAt: new Date(), privateCoachingAllowed: false },
+        data: { submittedAt: new Date(), privateCoachingAllowed: false, guestSubmissionAuthorization: Prisma.DbNull },
       });
       expect((await eligibility(f.id)).ai).toBe(false);
       const p = await pending();

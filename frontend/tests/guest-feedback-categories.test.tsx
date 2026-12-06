@@ -46,6 +46,8 @@ function setup({
   assigned = false,
   fail = false,
   handoffFail = false,
+  conflicts = [] as {matchId:string;feedbackId:string;canView:boolean;description:string}[],
+  staleConflict = false,
 }: {
   categories?: typeof skills;
   requestMatches?: {
@@ -65,6 +67,8 @@ function setup({
   assigned?: boolean;
   fail?: boolean;
   handoffFail?: boolean;
+  conflicts?: {matchId:string;feedbackId:string;canView:boolean;description:string}[];
+  staleConflict?: boolean;
 } = {}) {
   const fetcher = vi.fn(async (_url, options) => {
     const { query, variables } = JSON.parse(options.body);
@@ -72,7 +76,7 @@ function setup({
       ok: true,
       status: 200,
       json: async () =>
-        query.includes("StartGuestReviewSession")
+        query.includes("ReviewConflicts") ? {data:{myMatchFeedbackConflicts:conflicts.filter(c=>variables.matchIds.includes(c.matchId))}} : query.includes("mutation") && staleConflict ? {errors:[{message:"Already reviewed this match",extensions:{originalError:{code:"MATCH_FEEDBACK_EXISTS",conflicts:[{matchId:"first-match",feedbackId:"existing",canView:true,description:"Beach match"}]}}}]} : query.includes("StartGuestReviewSession")
           ? handoffFail
             ? { errors: [{ message: "Cannot start another review" }] }
             : {
@@ -95,6 +99,7 @@ function setup({
               ? {
                   data: {
                     feedbackInvitation: {
+                      guestSubmissionNotice:{text:"Test guest disclosure",authorizationToken:"notice-proof",context:session.data?"DELEGATED":"DIRECT_GUEST",aiActionAvailable:!session.data},
                       recipientId: "player",
                       recipientUsername: "TestPlayer",
                       guestSession: variables.token === "guest-followup",
@@ -326,14 +331,9 @@ it("submits real skill IDs and separate comments in a single final GraphQL mutat
   fireEvent.change(screen.getByLabelText("Written feedback (optional)"), {
     target: { value: "Great game" },
   });
-  const consent = screen.getByRole("checkbox", {
-    name: /Allow private performance analytics/,
-  });
-  expect(consent).not.toBeChecked();
-  expect(
-    screen.getByRole("link", { name: /Privacy notice and withdrawal/ }),
-  ).toHaveAttribute("href", "/privacy");
-  fireEvent.click(consent);
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", {name:"Privacy Policy"})).toHaveAttribute("href","/privacy");
+  expect(screen.getByRole("link", {name:"Terms"})).toHaveAttribute("href","/terms");
   fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }));
   await screen.findByRole("heading", { name: "Thanks for your feedback." });
   expect(calls(fetcher)[0].variables.input).toMatchObject({
@@ -425,7 +425,7 @@ it("shows signed-in identity and preserves assigned Pending approval submission"
   await screen.findByText(/Your draft is awaiting AssignedPlayer/);
   expect(calls(fetcher)[0].query).toContain("submitGuestFeedback");
   expect(calls(fetcher)[0].variables.input).toMatchObject({
-    guestName: "SignedInPlayer",
+    asGuest: false,
     token: "signed-invite",
   });
   expect(calls(fetcher)[0].variables.input).not.toHaveProperty("reviewerId");
@@ -586,7 +586,7 @@ it("restores the guest option when a selected assignment is removed", async () =
     screen.getByRole("combobox", { name: "Feedback giver" }),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Guest" }));
-  expect(screen.getByLabelText(/Guest name/)).toHaveValue("Guest again");
+  expect(screen.getByLabelText(/Guest name/)).toHaveValue("");
   expect(screen.getByRole("button", { name: "Guest" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -650,7 +650,7 @@ it("reviews individual matches in saved order, retains separate answers and subm
   expect(calls(fetcher)).toHaveLength(1);
   expect(calls(fetcher)[0].query).toContain("submitFeedbackRequest");
   expect(calls(fetcher)[0].variables.input).toMatchObject({
-    asGuest: true,
+    asGuest: false,
     assignedReviewerId: "selected-reviewer",
   });
   expect(screen.getByText(/2 match reviews submitted/)).toBeVisible();
@@ -820,7 +820,7 @@ it("defaults multi-match requests to quick review and isolates answers through m
   fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }));
   await screen.findByRole("heading", { name: "Thanks for your feedback." });
   const input = calls(fetcher)[0].variables.input;
-  expect(input).toMatchObject({ asGuest: true });
+  expect(input).toMatchObject({ asGuest: false });
   expect(input.reviews).toMatchObject([
     {
       matchId: "first-match",
@@ -871,7 +871,7 @@ it("keeps one combined assessment when switching modes and submits it with all m
   ]);
 });
 
-it("uses one compact details panel and preserves guest names, ratings and comments across giver types", async () => {
+it("uses one compact details panel, clears stale guest identity and preserves ratings and comments across giver types", async () => {
   setup();
   await ready(false);
   const info = screen.getByRole("complementary", {
@@ -904,7 +904,7 @@ it("uses one compact details panel and preserves guest names, ratings and commen
     ),
   ).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Guest" }));
-  expect(screen.getByLabelText(/Guest name/)).toHaveValue("Unverified name");
+  expect(screen.getByLabelText(/Guest name/)).toHaveValue("");
   expect(screen.getByRole("slider", { name: "Defense rating" })).toHaveValue(
     "4",
   );
@@ -989,7 +989,7 @@ it("keeps a verified signed-in submitter separate from a chosen approver", async
   session.data = { me: { id: "preparer", username: "SignedInPreparer" } };
   const fetcher = setup();
   await ready(false);
-  expect(screen.getByRole("button", { name: "Guest" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Guest" })).toBeEnabled();
   expect(screen.getByText("@SignedInPreparer")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   fireEvent.change(screen.getByRole("combobox", { name: "Feedback giver" }), {
@@ -1005,7 +1005,7 @@ it("keeps a verified signed-in submitter separate from a chosen approver", async
   await screen.findByRole("heading", { name: "Thanks for your feedback." });
   expect(calls(fetcher)[0].variables.input).toMatchObject({
     assignedReviewerId: "selected-reviewer",
-    guestName: "SignedInPreparer",
+    asGuest: false,
   });
 });
 
@@ -1309,4 +1309,42 @@ it("preserves exact decimal ratings between Quick and Card Review and submits th
   expect(calls(fetcher)[0].variables.input.ratings).toEqual([
     { skillId: "backend-defense", rating: 4.5 },
   ]);
+});
+
+it("ordinary guest action omits AI, whereas the separate action explicitly requests it",async()=>{
+ const fetcher=setup();await ready(false);rating("Passing",4);fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));
+ expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+ expect(screen.getByRole("region",{name:"Guest feedback disclosure"})).toBeVisible();
+ fireEvent.click(screen.getByRole("button",{name:"Submit with AI coaching (18+)"}));await screen.findByText("Thanks for your feedback.");
+ const input=calls(fetcher)[0].variables.input;expect(input).toMatchObject({asGuest:true,guestSubmissionAction:"SUBMIT_WITH_AI_COACHING",guestNoticeToken:"notice-proof"});expect(input).not.toHaveProperty("privateCoachingAllowed");
+});
+it("signed-in guest selection cannot offer personal guest AI or account-settings links",async()=>{
+ session.data={me:{id:"preparer",username:"Preparer"}};const fetcher=setup();await ready(false);
+ fireEvent.click(screen.getByRole("button",{name:"Guest"}));name("Unverified");rating("Passing",4);fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));
+ expect(screen.getByText(/This device is signed in/)).toBeVisible();expect(screen.queryByRole("button",{name:"Submit with AI coaching (18+)"})).not.toBeInTheDocument();expect(screen.queryByRole("link",{name:/Manage Feedback/})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole("button",{name:"Submit Feedback"}));await screen.findByText("Thanks for your feedback.");expect(calls(fetcher)[0].variables.input).toMatchObject({asGuest:true,guestSubmissionAction:"SUBMIT_FEEDBACK"});
+});
+it("selected other registered author sees no account-owner link or guest permissions",async()=>{
+ setup();await ready(false);name("stale guest");fireEvent.click(screen.getByRole("button",{name:"Registered User"}));fireEvent.change(screen.getByRole("combobox",{name:"Feedback giver"}),{target:{value:"Chosen"}});fireEvent.click(await screen.findByRole("option",{name:/ChosenPlayer/}));rating("Passing",4);fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));expect(screen.queryByRole("region",{name:"Guest feedback disclosure"})).not.toBeInTheDocument();expect(screen.getByText(/selected reviewer’s saved BVBTips privacy settings/)).toBeVisible();expect(screen.queryByRole("link",{name:/Manage Feedback/})).not.toBeInTheDocument();expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+});
+
+it("blocks an already reviewed match and links only the signed-in reviewer's existing review",async()=>{
+ session.data={me:{id:"reviewer",username:"Reviewer"}};
+ const fetcher=setup({match:requestedMatches[0],conflicts:[{matchId:requestedMatches[0].id,feedbackId:"existing-review",canView:true,description:"Beach match"}]});await ready(false);
+ await screen.findByRole("link",{name:"View existing review"});expect(screen.getByRole("link",{name:"View existing review"})).toHaveAttribute("href","/feedback/existing-review");
+ rating("Attacking",4);fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));expect(screen.getByRole("button",{name:"Submit Feedback"})).toBeDisabled();expect(calls(fetcher)).toHaveLength(0);
+});
+it("lets the reviewer explicitly deselect conflicting combined matches without losing ratings",async()=>{
+ session.data={me:{id:"reviewer",username:"Reviewer"}};
+ const fetcher=setup({requestMatches:requestedMatches,reviewMode:"COMBINED_MATCHES",conflicts:[{matchId:requestedMatches[0].id,feedbackId:"existing-review",canView:true,description:"Beach match"}]});await ready(false);
+ rating("Attacking",4.3);await screen.findByRole("button",{name:"Deselect already reviewed matches"});fireEvent.click(screen.getByRole("button",{name:"Deselect already reviewed matches"}));expect(screen.getByRole("slider",{name:"Attacking rating"})).toHaveValue("4.3");
+ fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));await vi.waitFor(()=>expect(screen.getByRole("button",{name:"Submit Feedback"})).toBeEnabled());fireEvent.click(screen.getByRole("button",{name:"Submit Feedback"}));await screen.findByRole("heading",{name:"Thanks for your feedback."});
+ expect(calls(fetcher)[0].variables.input.selectedMatchIds).toEqual([requestedMatches[1].id]);expect(calls(fetcher)[0].variables.input.reviews[0].ratings).toContainEqual({skillId:"backend-attack",rating:4.3});
+});
+it("leaves General Feedback repeatable and handles a stale server conflict with View existing review",async()=>{
+ session.data={me:{id:"reviewer",username:"Reviewer"}};const fetcher=setup({staleConflict:true});await ready(false);expect(screen.queryByText("Already reviewed")).not.toBeInTheDocument();rating("Attacking",4);fireEvent.click(screen.getByRole("button",{name:"Review & Submit"}));expect(screen.getByRole("button",{name:"Submit Feedback"})).toBeEnabled();fireEvent.click(screen.getByRole("button",{name:"Submit Feedback"}));await screen.findByRole("link",{name:"View existing review"});expect(calls(fetcher)[0].variables.input.matchId).toBeNull();fireEvent.click(screen.getByRole("button",{name:"Guest"}));await vi.waitFor(()=>expect(screen.queryByRole("link",{name:"View existing review"})).not.toBeInTheDocument());
+});
+
+it("keeps existing review links available when every invited match was already reviewed",async()=>{
+ session.data={me:{id:"reviewer",username:"Reviewer"}};setup({requestMatches:requestedMatches,reviewMode:"COMBINED_MATCHES",conflicts:requestedMatches.map((m,i)=>({matchId:m.id,feedbackId:`existing-${i}`,canView:true,description:`Reviewed match ${i}`}))});await ready(false);await screen.findByText("All matches in this request have already been reviewed. View your existing reviews above.");expect(screen.getAllByRole("link",{name:"View existing review"})).toHaveLength(2);expect(screen.queryByRole("button",{name:"Deselect already reviewed matches"})).not.toBeInTheDocument();
 });

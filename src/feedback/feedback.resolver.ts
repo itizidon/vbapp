@@ -1,7 +1,10 @@
+import {FeedbackMatchConflict,MatchPersonalFeedbackPage} from "./match-identity";
+import {BulkDecisionResult} from "../common/bulk-decisions";
 import { OptionalGqlAuthGuard } from "../common/optional-gql-auth.guard";
 import { ApprovalPreviewModel, PendingApprovalsPage } from "./approval.models";
 import { FeedbackInvitationModel } from "./invitation.models";
 import {
+  Field, ObjectType,
   Args,
   ID,
   Int,
@@ -29,9 +32,25 @@ import {
 } from "../common/inputs";
 import { GqlAuthGuard } from "../common/gql-auth.guard";
 import { AuthUser, CurrentUser } from "../common/current-user.decorator";
+@ObjectType()
+class PersonalMatchFeedbackPage extends MatchPersonalFeedbackPage {
+ @Field(()=>[FeedbackModel]) items!:FeedbackModel[];
+}
 @Resolver(() => FeedbackModel)
 export class FeedbackResolver {
   constructor(private s: FeedbackService) {}
+  @UseGuards(GqlAuthGuard)
+  @ResolveField(()=>Boolean) canApproveGuestCommentSharing(@Parent() row:any,@CurrentUser() u?:AuthUser) {
+    return u?this.s.guestSharingAvailable(u.id,row.id):false;
+  }
+  @UseGuards(GqlAuthGuard)
+  @Mutation(()=>FeedbackModel) approveGuestCommentSharing(@CurrentUser() u:AuthUser,@Args("feedbackId",{type:()=>ID}) id:string) {
+    return this.s.approveGuestSharing(u.id,id);
+  }
+  @UseGuards(GqlAuthGuard)
+  @Query(()=>[FeedbackMatchConflict]) myMatchFeedbackConflicts(@CurrentUser() u:AuthUser,@Args("recipientId",{type:()=>ID}) recipient:string,@Args("matchIds",{type:()=>[ID]}) ids:string[]){return this.s.conflicts(u.id,recipient,ids);}
+  @UseGuards(GqlAuthGuard)
+  @Query(()=>PersonalMatchFeedbackPage) myMatchFeedback(@CurrentUser() u:AuthUser,@Args("matchId",{type:()=>ID}) matchId:string,@Args("direction") direction:string,@Args("cursor",{type:()=>ID,nullable:true}) cursor?:string){return this.s.personalMatchPage(u.id,matchId,direction,cursor);}
   @ResolveField(() => [FeedbackMatchReference]) matches(@Parent() row: any) {
     return row.matchId
       ? [row.match ?? { id: row.matchId }]
@@ -65,10 +84,12 @@ export class FeedbackResolver {
   ) {
     return this.s.reviewerSuggestions(u?.id, search, token, recipientId);
   }
+  @UseGuards(OptionalGqlAuthGuard)
   @Query(() => FeedbackInvitationModel) feedbackInvitation(
     @Args("token") token: string,
+    @CurrentUser() u?:AuthUser,
   ) {
-    return this.s.invitation(token);
+    return this.s.invitation(token,u?.id);
   }
   @UseGuards(GqlAuthGuard) @Mutation(() => FeedbackModel) submitFeedback(
     @CurrentUser() u: AuthUser,
@@ -132,6 +153,14 @@ export class FeedbackResolver {
     @Args("cursor", { type: () => ID, nullable: true }) cursor?: string,
   ) {
     return this.s.pendingApprovals(u.id, cursor);
+  }
+  @UseGuards(GqlAuthGuard)
+  @Mutation(()=>[BulkDecisionResult]) bulkApproveFeedback(@CurrentUser() u:AuthUser,@Args("feedbackIds",{type:()=>[ID]}) ids:string[]) {
+    return this.s.bulkDecide(u.id,ids,true);
+  }
+  @UseGuards(GqlAuthGuard)
+  @Mutation(()=>[BulkDecisionResult]) bulkRejectFeedback(@CurrentUser() u:AuthUser,@Args("feedbackIds",{type:()=>[ID]}) ids:string[]) {
+    return this.s.bulkDecide(u.id,ids,false);
   }
   @UseGuards(GqlAuthGuard)
   @Mutation(() => FeedbackModel)

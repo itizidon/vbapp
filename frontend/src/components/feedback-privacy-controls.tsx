@@ -138,52 +138,7 @@ export function FeedbackPermissionControls({
     </div>
   );
 }
-export function AccountProcessingPrivacy() {
-  const user = useUser();
-  const client = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) =>
-      gql<{ updatePrivateCoachingPreference: User }>(
-        `mutation CoachingPrivacy($enabled:Boolean!){updatePrivateCoachingPreference(enabled:$enabled){id aiCoachingEnabled}}`,
-        { enabled },
-      ),
-    onSuccess: (data) => {
-      client.setQueryData<{ me: User }>(["me"], (old) =>
-        old
-          ? { me: { ...old.me, ...data.updatePrivateCoachingPreference } }
-          : old,
-      );
-      void user.refetch();
-      for (const prefix of [
-        "coach-profile",
-        "coach-messages",
-        "coach-conversations",
-      ])
-        client.removeQueries({ queryKey: [prefix] });
-    },
-  });
-  return (
-    <div className="space-y-3">
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          checked={user.data?.me.aiCoachingEnabled !== false}
-          disabled={toggle.isPending || !user.data}
-          onChange={(e) => toggle.mutate(e.target.checked)}
-        />
-        <span>
-          Enable my private AI coaching. Disabling removes derived
-          observations/vectors and saved Coach answer content; numerical ratings
-          remain. Re-enabling does not override reviewer permissions.
-        </span>
-      </label>
-      {toggle.error && <p role="alert">{toggle.error.message}</p>}
-      <Link className="underline" href="/privacy/feedback">
-        Manage permissions for feedback you wrote
-      </Link>
-    </div>
-  );
-}
+export { FeedbackPrivacySettingsSection as AccountProcessingPrivacy } from "./feedback-privacy-settings";
 export function FeedbackPrivacySettings() {
   const client = useQueryClient();
   const user = useUser();

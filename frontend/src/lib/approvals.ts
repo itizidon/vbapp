@@ -59,7 +59,7 @@ export const approvalKeys = {
   list: (user: string | undefined, status: ApprovalStatus) =>
     ["approvals", user, "list", status] as const,
 };
-export function usePendingApprovalCount(userId?: string) {
+export function usePendingApprovalCount(userId?: string, poll = true) {
   return useQuery({
     queryKey: approvalKeys.count(userId),
     enabled: !!userId,
@@ -68,7 +68,7 @@ export function usePendingApprovalCount(userId?: string) {
         `query PendingApprovalCount{myPendingApprovalCount}`,
       ),
     refetchOnWindowFocus: "always",
-    refetchInterval: 60000,
+    refetchInterval: poll ? 60000 : false,
     refetchIntervalInBackground: false,
     staleTime: 10000,
   });
@@ -152,12 +152,12 @@ export function useApprovalDecision(
       for (const prefix of [
         "pending-feedback-approvals",
         "feedback",
-        "submitted-feedback",
+        "submitted-feedback", "personal-match-feedback", "my-match-feedback-conflicts",
         "feedback-details",
         "summary",
         "internal-ratings",
         "skill-radar",
-        "performance-summary",
+        "performance-summary", "performance-trends", "performance-trends-preview",
         "dashboard",
         "coach-profile",
         "coach-messages",

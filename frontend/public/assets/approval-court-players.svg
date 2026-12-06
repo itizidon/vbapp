@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 941" fill="none">
+<!-- Distant silhouettes over the existing court photograph; no player identity. -->
+<g stroke="#193e48" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".72">
+<circle cx="713" cy="370" r="10" fill="#193e48" stroke="none"/>
+<path d="M712 386l-7 46m5-39l-21-20-7-24m29 45l19-32 12-22m-37 90l-15 42m15-42l20 37"/>
+<circle cx="865" cy="400" r="9" fill="#193e48" stroke="none"/>
+<path d="M865 416l8 39m-8-31l-21 18-18-2m40-15l22 14 18-4m-33 20l-23 30m23-30l20 28"/>
+<circle cx="1081" cy="390" r="9" fill="#193e48" stroke="none"/>
+<path d="M1080 406l-4 41m3-33l-22 13-17-7m40-6l21-20 8-20m-32 73l-18 34m18-34l22 31"/>
+</g><circle cx="747" cy="322" r="7" fill="#f3ddad" opacity=".85"/>
+</svg>

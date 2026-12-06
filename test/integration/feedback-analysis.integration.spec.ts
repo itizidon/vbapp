@@ -80,7 +80,7 @@ const url = process.env.TEST_DATABASE_URL;
       skill?: string;
       guest?: boolean;
       reviewer?: string;
-      overrides?: Partial<Feedback>;
+      overrides?: Partial<Omit<Feedback,"guestSubmissionAuthorization">>;
       written?: boolean;
     } = {},
   ) {
@@ -247,7 +247,7 @@ const url = process.env.TEST_DATABASE_URL;
     async (overrides) => {
       const valid = await review({ rating: 5 });
       await observations(valid, ["positive"]);
-      await review({ rating: 1, overrides: overrides as Partial<Feedback> });
+      await review({ rating: 1, overrides: overrides as Partial<Omit<Feedback,"guestSubmissionAuthorization">> });
       const p = await build();
       expect(p.feedback).toBe(1);
       expect(passing(p).peer.average).toBe(5);
@@ -347,7 +347,7 @@ const url = process.env.TEST_DATABASE_URL;
       data: matches.map((m) => ({ feedbackId: combined.id, matchId: m.id })),
     });
     for (const m of matches)
-      await complete(await review({ overrides: { matchId: m.id } }));
+      await complete(await review({ reviewer: reviewers[1], overrides: { matchId: m.id } }));
     const p = await build();
     expect(p.feedback).toBe(3);
     expect(passing(p).peer.count).toBe(3);
