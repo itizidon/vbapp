@@ -5,9 +5,9 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const {
   artifacts,
-  backupPolicy,
   APPROVED,
   target,
+  validateArgs,
   migrationState,
   assertPreserved,
   main,
@@ -17,15 +17,6 @@ const manifest = artifacts();
 const env = {
   DATABASE_URL:
     "postgresql://hidden:hidden@postgres.railway.internal:5432/railway",
-  APP_ENV: "production",
-  RAILWAY_PROJECT_ID: "prod-project",
-  RAILWAY_ENVIRONMENT_ID: "prod-environment",
-  MIGRATION_DATABASE_SERVICE_ID: "prod-postgres",
-  MIGRATION_EXPECTED_PROJECT_ID: "prod-project",
-  MIGRATION_EXPECTED_ENVIRONMENT_ID: "prod-environment",
-  MIGRATION_EXPECTED_DATABASE_SERVICE_ID: "prod-postgres",
-  MIGRATION_EXPECTED_DATABASE_HOST: "postgres.railway.internal",
-  MIGRATION_EXPECTED_DATABASE_NAME: "railway",
 };
 function applied(count = 23) {
   return manifest.migrations.slice(0, count).map((m) => ({
@@ -95,22 +86,45 @@ test("checksum drift, unknown records, duplicates and holes are rejected", () =>
 });
 test("a database older than the Clerk baseline cannot be upgraded or reset by this runner", () =>
   assert.throws(() => migrationState(manifest, applied(22)), /baseline/));
-test("target guard checks project, environment, database service, host and name and prints no credentials", () => {
-  const safe = target(env);
-  assert.equal(safe.database, "railway");
-  assert.ok(!JSON.stringify(safe).includes("hidden"));
-  for (const key of [
-    "MIGRATION_EXPECTED_PROJECT_ID",
-    "MIGRATION_EXPECTED_ENVIRONMENT_ID",
-    "MIGRATION_EXPECTED_DATABASE_SERVICE_ID",
-    "MIGRATION_EXPECTED_DATABASE_HOST",
-    "MIGRATION_EXPECTED_DATABASE_NAME",
-  ])
-    assert.throws(() => target({ ...env, [key]: "wrong" }));
-  for (const key of Object.keys(env))
-    assert.throws(() => target({ ...env, [key]: "" }));
+test("DATABASE_URL alone determines the target and credentials are never logged", () => {
+  assert.deepEqual(target(env), {
+    host: "postgres.railway.internal",
+    port: "5432",
+    database: "railway",
+    schema: "public",
+  });
+  assert.ok(!JSON.stringify(target(env)).includes("hidden"));
+  assert.throws(() => target({}), /Required variable: DATABASE_URL/);
+  assert.throws(() => target({ DATABASE_URL: "invalid" }), /valid PostgreSQL/);
+  assert.throws(
+    () => target({ DATABASE_URL: "postgresql://localhost/" }),
+    /host and database/,
+  );
 });
-test("public endpoints, local app databases, other schemas, and advisory-lock bypasses are rejected", () => {
+test("ordinary PostgreSQL URLs need no Railway IDs or migration variables", () => {
+  for (const host of [
+    "localhost",
+    "tcp.proxy.rlwy.net",
+    "postgres.railway.internal",
+  ])
+    assert.equal(
+      target({ DATABASE_URL: `postgresql://x:x@${host}/sports` }).database,
+      "sports",
+    );
+  assert.equal(
+    target({
+      ...env,
+      MIGRATION_EXPECTED_DATABASE_NAME: "obsolete",
+      MIGRATION_DATABASE_SERVICE_ID: "obsolete",
+    }).database,
+    "railway",
+  );
+});
+test("wrong protocols, other schemas and advisory-lock bypasses are rejected", () => {
+  assert.throws(
+    () => target({ DATABASE_URL: "https://example.com/db" }),
+    /PostgreSQL/,
+  );
   assert.throws(
     () => target({ ...env, DATABASE_URL: env.DATABASE_URL + "?schema=other" }),
     /public schema/,
@@ -119,46 +133,27 @@ test("public endpoints, local app databases, other schemas, and advisory-lock by
     () => target({ ...env, PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK: "1" }),
     /locking/,
   );
-  for (const host of ["localhost", "tcp.proxy.rlwy.net"])
-    assert.throws(
-      () =>
-        target({
-          ...env,
-          DATABASE_URL: `postgresql://x:x@${host}/railway`,
-          MIGRATION_EXPECTED_DATABASE_HOST: host,
-        }),
-      /private PostgreSQL/,
-    );
 });
-test("deploy requires explicit exact arguments and backup acknowledgement before connecting", async () => {
-  await assert.rejects(main(["deploy"], env), /exact documented command/);
-  await assert.rejects(
-    main(["deploy", "--execute", "--confirm-database", "railway"], env),
-    /BACKUP_REFERENCE/,
+test("deploy requires --execute and optional legacy confirmation matches DATABASE_URL", async () => {
+  assert.doesNotThrow(() => validateArgs(["deploy", "--execute"], "railway"));
+  assert.doesNotThrow(() =>
+    validateArgs(
+      ["deploy", "--execute", "--confirm-database", "railway"],
+      "railway",
+    ),
   );
+  assert.throws(
+    () =>
+      validateArgs(
+        ["deploy", "--execute", "--confirm-database", "NAME"],
+        "railway",
+      ),
+    /DATABASE_URL/,
+  );
+  await assert.rejects(main(["deploy"], env), /deploy --execute/);
   await assert.rejects(
     main(["plan", "--execute"], env),
     /exact documented command/,
-  );
-});
-test("only isolated prefixed local databases can be used for integration tests", () => {
-  const local = {
-    ...env,
-    APP_ENV: "test",
-    MIGRATION_TEST_LOCAL: "1",
-    MIGRATION_EXPECTED_DATABASE_HOST: "localhost",
-    MIGRATION_EXPECTED_DATABASE_NAME: "migration_runner_test",
-    DATABASE_URL: "postgresql://test:test@localhost/migration_runner_test",
-  };
-  assert.equal(target(local).database, "migration_runner_test");
-  assert.throws(
-    () =>
-      target({
-        ...local,
-        DATABASE_URL: "postgresql://test:test@localhost/sports",
-        MIGRATION_EXPECTED_DATABASE_NAME: "sports",
-      }),
-    /private PostgreSQL/,
   );
 });
 test("source fingerprint differences stop the rollout without destructive recovery", () => {
@@ -189,7 +184,7 @@ test("canonical Railway config selects the migration image, pre-deploy runner an
   assert.equal(config.build.builder, "DOCKERFILE");
   assert.equal(config.build.dockerfilePath, "docker/backend.Dockerfile");
   assert.deepEqual(config.deploy.preDeployCommand, [
-    "node scripts/migrations/runner.cjs deploy --execute --confirm-database railway",
+    "node scripts/migrations/runner.cjs deploy --execute",
   ]);
   assert.equal(
     config.deploy.startCommand,
@@ -231,28 +226,4 @@ test("missing or invalid migrations prevent startup and never trigger migration 
     /pending migrations/,
   );
   assert.equal(started, false);
-});
-
-test("backup omission requires the exact explicit opt-in", () => {
-  for (const value of [undefined, "", "false", "yes", "1"])
-    assert.throws(
-      () => backupPolicy({ MIGRATION_SKIP_BACKUP: value }),
-      /BACKUP_REFERENCE/,
-    );
-  assert.deepEqual(backupPolicy({ MIGRATION_SKIP_BACKUP: "true" }), {
-    backupReferenceProvided: false,
-    backupSkipped: true,
-  });
-});
-test("a real backup reference is reported accurately even when skip is enabled", () => {
-  assert.deepEqual(
-    backupPolicy({
-      MIGRATION_BACKUP_REFERENCE: "reviewed-snapshot",
-      MIGRATION_SKIP_BACKUP: "true",
-    }),
-    {
-      backupReferenceProvided: true,
-      backupSkipped: false,
-    },
-  );
 });

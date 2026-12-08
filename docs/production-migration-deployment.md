@@ -1,25 +1,10 @@
-# Production migration recovery: 23 to 27 migrations
+# Production migration deployment: DATABASE_URL only
 
-This is a reviewed plan, **not authorization to execute it**. No production connection, migration, reset, seed or deployment was performed while preparing these changes. The canonical `railway.backend.json` now selects the migration-capable backend Dockerfile, the guarded pre-deploy command, and read-only startup verification. `railway.backend-migrations.json` is an identical compatibility alias. These changes do not change Railway settings or deploy anything from this workspace; explicitly review and approve the rollout. Commit the new runner/images/configuration before expecting Railway to use them. Do not commit `.env` or backup files.
+The migration runner now uses only the existing `DATABASE_URL` to connect. It does not require project/environment/service IDs, expected-host/name variables, backup references or skip-backup variables. The operator chose to proceed without a backup gate. No backup is created or implied by the runner.
 
+The canonical `railway.backend.json` selects `docker/backend.Dockerfile`, runs `node scripts/migrations/runner.cjs deploy --execute` in pre-deploy, and starts `node scripts/migrations/start-backend.cjs`. The alias `railway.backend-migrations.json` is identical. Startup verifies the schema before loading the API; it does not apply migrations itself.
 
-## Explicitly proceeding without a backup
-
-At the operator's explicit request, the runner supports proceeding without a backup. In the Railway service that actually runs the migration (backend pre-deploy or one-time migration job), set:
-
-```dotenv
-MIGRATION_SKIP_BACKUP=true
-```
-
-Leave `MIGRATION_BACKUP_REFERENCE` unset if no backup exists; do not enter a fictitious reference. Use the same preview, migration and verification commands documented below. Only the exact value `true` bypasses the backup-reference requirement. Target/identity/checksum guards, Prisma advisory locking, source-preservation checks and fail-closed startup remain unchanged. Completion accurately reports `backupReferenceProvided:false` and `backupSkipped:true`. This option neither creates a backup nor supplies a recovery copy. Remove the variable after the one-time rollout; subsequent pre-deploy runs will again require a backup reference unless you explicitly opt out again.
-
-The backup-based path below remains the default. No production migration is executed by adding this documentation or editing local files.
-
-## Findings
-
-All four SQL files are tracked, unchanged from Git HEAD, and included in the 27-entry SHA-256 manifest (`scripts/migrations/manifest.json`). Their introducing commit is `7eb5d08`. The original backend Railway configuration built with `pnpm build`, started with `pnpm start:prod`, and had an **empty pre-deploy command**. The earlier repair supplied only an opt-in configuration, so deploying its commit alone did not enable migrations. The canonical file is now corrected to use `docker/backend.Dockerfile` and the pre-deploy runner. `.dockerignore` excludes neither `prisma/` nor `scripts/migrations/`.
-
-The reported production absence of `MatchParticipant.status` is consistent with the first missing migration. Recorded migration count is not sufficient proof of schema correctness; the runner also checks applied checksums and performs real generated Prisma Client queries after migration. Production itself has not been inspected from this workspace. A shell missing `node` could be a PATH problem or an image problem; the replacement images explicitly provide `/usr/local/bin/node` and avoid requiring pnpm at runtime.
+All 27 committed migration files and Prisma CLI/Client 6.19.3 are checked by the image build. No source migration SQL was changed. The original configuration had no pre-deploy step; committing custom-named config files alone did not enable migrations. Select the canonical configuration or its equivalent UI settings in Railway.
 
 ## SQL review and risks
 
@@ -32,130 +17,71 @@ The reported production absence of `MatchParticipant.status` is consistent with 
 
 All four are transactional. They contain no DROP/TRUNCATE/DELETE of source tables or rows. They are **not** raw-SQL replay scripts: let Prisma record successful application and skip them on rerun. Do not edit an already committed/applied migration to add `IF NOT EXISTS` or suppress errors. If any fails, stop, inspect `_prisma_migrations.logs`, and review rollback/schema state before any recovery. The runner never runs `migrate resolve`, `migrate reset`, `db push`, a seed or a Clerk cutover.
 
-## Before approving production execution
+## Railway configuration
 
-1. Confirm the **production project UUID**, **environment UUID**, and **PostgreSQL service UUID** in Railway. A database called `railway` or a hostname `postgres.railway.internal` alone cannot distinguish QA from production.
-2. Confirm the deployed Git commit contains all 27 migrations and the runner/configuration below. Root Directory must be this backend repository root (the directory containing `package.json` and `prisma`), not `frontend` or `docker`.
-3. Take a Railway database backup/snapshot (or an independently verified matching-version pg_dump backup) and record its durable reference and restore procedure. A backup in an ephemeral application container is insufficient. By default the runner requires an acknowledgement reference; it cannot establish that a Railway snapshot is restorable.
-4. Schedule maintenance. Pause writes from the frontend, backend replicas, scheduled tasks and AI workers for the actual migration and before/after fingerprint checks. The old application can otherwise keep writing while pre-deploy runs. Compare pre/post hashes only while writes are paused.
-5. Review the preview: normally `applied:23`, `pending` exactly the four names in the table, `total:27`, expected target IDs/host/name. Failed records, checksum changes, history gaps or a pre-Clerk baseline are blockers. Do not resolve them blindly.
-6. Only then authorize execution. Railway must select the canonical file or equivalent UI settings; merely committing a custom-named configuration file does not select it.
+On the production **backend**, keep `DATABASE_URL` referenced to the production PostgreSQL service, for example `${{Postgres.DATABASE_URL}}` (use its actual service name). Keep existing application variables such as Clerk keys, NODE_ENV and APP_ENV unchanged. Those are application settings, not additional migration requirements.
 
-## Runner service variables
+Remove the obsolete migration-specific variables from Railway: `MIGRATION_DATABASE_SERVICE_ID`, all `MIGRATION_EXPECTED_*` variables, `MIGRATION_BACKUP_REFERENCE`, `MIGRATION_SKIP_BACKUP` and `MIGRATION_TEST_LOCAL`. The new runner never reads them. Removing them before upgrading an old image will leave that old runner unable to operate; approve the new image and settings together. With the new runner, leftover values are ignored.
 
-Create a private, one-time migration service in the **same production project/environment** as the target database. Disable automatic Git deployments, public networking, cron and restart-on-exit. Do not switch the live backend's Start Command to a migration or preview command.
+| Setting | Value |
+| --- | --- |
+| Root Directory | Backend repository root containing package.json and prisma/ |
+| Config File Path | railway.backend.json, if supported |
+| Dockerfile | docker/backend.Dockerfile |
+| Custom Build Command | Empty; the Dockerfile builds the app |
+| Pre-deploy Command | `node scripts/migrations/runner.cjs deploy --execute` |
+| Start Command | `node scripts/migrations/start-backend.cjs` |
 
-Set these **in Railway**, using the actual database service name instead of `Postgres` if different:
+If config-file selection is unavailable, enter the same commands in Railway UI and select the Dockerfile with `RAILWAY_DOCKERFILE_PATH=docker/backend.Dockerfile`. That is an image-build setting, not a migration safeguard variable. Do not change frontend or video-worker service configuration. The web runtime deliberately includes Prisma CLI; no pnpm is needed in its runtime shell.
 
-```dotenv
-NODE_ENV=production
-APP_ENV=production
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-MIGRATION_DATABASE_SERVICE_ID=${{Postgres.RAILWAY_SERVICE_ID}}
-MIGRATION_EXPECTED_PROJECT_ID=<reviewed-production-project-UUID>
-MIGRATION_EXPECTED_ENVIRONMENT_ID=<reviewed-production-environment-UUID>
-MIGRATION_EXPECTED_DATABASE_SERVICE_ID=<reviewed-production-PostgreSQL-service-UUID>
-MIGRATION_EXPECTED_DATABASE_HOST=postgres.railway.internal
-MIGRATION_EXPECTED_DATABASE_NAME=railway
-RAILWAY_DOCKERFILE_PATH=docker/migrations.Dockerfile
+## Commands
+
+These commands run inside the newly built backend/migration image, not the PostgreSQL container. The only migration environment setting is `DATABASE_URL`; the runner does not load .env files.
+
+```sh
+# Read-only preview: target host/database, applied/pending counts and source fingerprints.
+node scripts/migrations/runner.cjs plan
+
+# Apply reviewed pending migrations with Prisma migrate deploy.
+node scripts/migrations/runner.cjs deploy --execute
+
+# Read-only verification after migration.
+node scripts/migrations/runner.cjs verify
+
+# Optional native Prisma status check.
+node node_modules/prisma/build/index.js migrate status --schema prisma/schema.prisma
 ```
 
-Railway supplies `RAILWAY_PROJECT_ID` and `RAILWAY_ENVIRONMENT_ID`; do not override them to satisfy checks. Expected UUIDs must be separately reviewed values, **not self-references**. Host must match the hostname inside that referenced DATABASE_URL; use the actual private hostname if not `postgres.railway.internal`. Never paste credentials into chat or command arguments. The service-ID reference is a configuration cross-check, not a cryptographic database identity: verify that DATABASE_URL and service ID reference the same service in this environment. No public database URL is needed.
+The pre-deploy runner calls `node /app/node_modules/prisma/build/index.js migrate deploy --schema /app/prisma/schema.prisma` and propagates failure as nonzero. Railway blocks the new deployment when pre-deploy fails. The startup guard independently refuses to serve requests if migrations/schema validation fail. See [Railway pre-deploy behavior](https://docs.railway.com/deployments/pre-deploy-command).
 
-No `.env` is loaded by the runner or copied into its image. The image installs the frozen lockfile, Prisma CLI **6.19.3**, matching Client, schema, manifest and all migration files. Its default action is a read-only plan. Node is available on PATH; commands below can also use `/usr/local/bin/node`.
+Old UI overrides using `deploy --execute --confirm-database railway` still work if the confirmation matches the database name parsed from DATABASE_URL. No expected-name variable is required; the recommended command omits the confirmation entirely.
 
-## Exact one-time commands (only after approval)
+The runner still checks checksums, rejects failed/incomplete or unsupported migration histories, keeps Prisma advisory locking enabled, verifies the Clerk baseline, and compares source fingerprints before/after. It never seeds, resets, manually alters schema or marks a migration applied. It only supports this reviewed 23-to-27 rollout; future migration files still require review and a manifest/allowlist update.
 
-Service build: Dockerfile `docker/migrations.Dockerfile`, **no custom Build Command**. Set the Root Directory to the backend repository root. Use `railway.migrations-preview.json` as the optional service configuration file, or enter the equivalent settings in Railway UI if config-as-code is unavailable. Restart policy **Never**; one replica; no healthcheck expecting an HTTP server.
+Pause application writes/workers during the source-fingerprint comparison to avoid treating legitimate concurrent writes as a mismatch. With project-ID cross-checks removed, DATABASE_URL is the sole connection authority: check that Railway references the production PostgreSQL service in the intended environment. Logs expose only host/database/schema, never credentials or source comments.
 
-1. Preview: use this one-time service Start Command, then approve its deployment:
+## One-time preview service (optional)
 
-   ```sh
-   node scripts/migrations/runner.cjs plan
-   ```
+If the old image cannot run Node/Prisma, use `docker/migrations.Dockerfile` in a private one-time service in the same production environment. Give it only the database reference; disable public networking, restarts and automatic deployments. Its default Start Command is the read-only plan. Review the plan, then explicitly change that job to `node scripts/migrations/runner.cjs deploy --execute` and approve execution. Do not change the live backend Start Command to a preview or migration command. No production action is performed from this workspace.
 
-   It prints safe target identifiers, migration counts/pending list and aggregate source fingerprints; it makes no schema/data changes. Do not use it as the backend Start Command.
+## Verification
 
-2. After reviewing the preview and durable backup, add:
+Expected completion: `applied:27`, `pending:[]`, `total:27`, `invalidParticipantStates:0`, `prismaReads:"passed"` and, on deployment, `sourceDataPreserved:true`. The real Client reads match participants and feedback/rating columns; this catches missing schema even if ledger counts were incorrectly recorded. Historical participants remain ACCEPTED. Source snapshots include legacy feedback statuses, names, consent values, ratings, match associations, internal rating history and privacy events; newly added columns are excluded. The bounded-memory aggregate digests are regression detectors, not backup copies. Derived AI jobs/profiles/turns intentionally invalidated by the privacy migration are excluded.
 
-   ```dotenv
-   MIGRATION_BACKUP_REFERENCE=<approved-backup-or-snapshot-reference>
-   ```
+After approved production execution, verify match history, invitations/approvals, historical guest/registered feedback and privacy workflows in the application. Live production success is not inferred from local tests.
 
-   Change **only the migration job's** Start Command to the following and approve that one-time deployment:
-
-   ```sh
-   node scripts/migrations/runner.cjs deploy --execute --confirm-database railway
-   ```
-
-   The invoked Prisma command is exactly:
-
-   ```sh
-   node /app/node_modules/prisma/build/index.js migrate deploy --schema /app/prisma/schema.prisma
-   ```
-
-   Use the guarded runner rather than invoking this raw command directly. It rejects all pending migrations except the four reviewed additions, preserves advisory locking, handles already-successful partial progress, checks the source fingerprints, and stops on failure. The Prisma subprocess has a 10-minute timeout. Set the Railway job/pre-deploy timeout with enough room for the pre/post read checks as well. Large tables may require a longer reviewed maintenance window and code timeout adjustment.
-
-3. Verification: use the migration service Start Command (or its image's Railway SSH shell while a container is running):
-
-   ```sh
-   node scripts/migrations/runner.cjs verify
-   node /app/node_modules/prisma/build/index.js migrate status --schema /app/prisma/schema.prisma
-   ```
-
-   Expected: **27 successfully applied migrations**, none pending/failed, zero invalid participant states, successful `match.findMany({include:{participants:true}})`, feedback/rating and privacy/claim reads. On the actual deploy, `sourceDataPreserved:true` compares complete legacy source rows excluding newly added columns, including names, approval statuses, rating records, match associations and existing privacy audit preferences. The check uses bounded-memory row-count plus two numerical digest sums; it is a regression detector, not a replacement for backup validation. Analytical jobs/profiles/turns are deliberately excluded because migration 25 intentionally invalidates them.
-
-4. Restore the backend's ordinary server command and deploy the reviewed application image. Re-enable traffic/workers only after the checks below. Keep the migration service disabled or return it to read-only plan mode with automatic deployments off. Do not leave a recurring deploy job enabled.
-
-## Reliable future backend pre-deploy
-
-After the one-time repair succeeds, select `railway.backend.json` (the compatibility alias `railway.backend-migrations.json` is equivalent), or enter these exact UI settings on the backend:
-
-```dotenv
-RAILWAY_DOCKERFILE_PATH=docker/backend.Dockerfile
-```
-
-- Build Command: **empty** (the Dockerfile builds the application).
-- Pre-deploy Command: `node scripts/migrations/runner.cjs deploy --execute --confirm-database railway`
-- Start Command: `node scripts/migrations/start-backend.cjs`
-- Configure the same reviewed target guards and a current durable backup reference.
-
-This is the web/API image, not a replacement for `video-worker/Dockerfile`; leave worker-service image configuration unchanged.
-
-The image CMD, Railway Start Command and `pnpm start:prod` all use `node scripts/migrations/start-backend.cjs`. This performs **read-only verification** and refuses to import the API when migrations are missing or the target is wrong. It does not run migrations, seed data, or listen for requests before verification. This protects against an accidentally omitted pre-deploy command; an arbitrary custom Start Command that directly runs `dist/src/main.js` would bypass it and must be removed.
-
-The runtime image includes Node at `/usr/local/bin/node`, Prisma CLI and generated Client 6.19.3, schema and all migrations, and a writable schema-output directory for Nest. It does not require pnpm in the runtime shell. A failed pre-deploy exits nonzero and blocks the replacement app from starting. Railway runs pre-deploy in a separate container with the service variables and private networking; do not rely on a pre-deploy filesystem for backups. See [Railway pre-deploy documentation](https://docs.railway.com/deployments/pre-deploy-command) and [custom Dockerfile settings](https://docs.railway.com/builds/dockerfiles).
-
-This runner intentionally supports **only this reviewed 27-migration rollout**. For future migrations, review their SQL, extend the allowed migration list/count and regenerate/commit the manifest with `node scripts/migrations/manifest.cjs --write`. Do not turn it into a generic destructive bootstrap. Prisma's [migrate deploy reference](https://docs.prisma.io/docs/cli/migrate/deploy) describes the operation used here.
-
-## Production acceptance checks still required after approval
-
-- Confirm older registered and guest participants remain ACCEPTED; existing matches/history/scores still render.
-- Invite an authorized test member to a new match; pending notification, accept/decline, ownership and history visibility should work.
-- Open old guest and registered reviews; verify names, statuses, ratings and match associations are retained.
-- Confirm existing Clerk account privacy settings are unchanged. Test private visibility, reviewer approval, ordinary guest submission and the separate explicit AI action under the existing privacy rules. Never infer permission from a guest display name or NULL historical authorization.
-- Confirm existing duplicate feedback remains readable and new duplicate/reassignment attempts are rejected.
-- Compare deploy fingerprints and source counts with the preview/backup while writes are paused. Inspect expected derived AI invalidations separately.
-
-Database/client checks cannot prove live authentication, Clerk configuration, frontend behavior or user consent workflows. Those production smoke checks remain pending until approved execution; no production success is claimed now.
-
-## Local verification
+## Local tests
 
 ```sh
 node scripts/migrations/runner.cjs artifacts
 node --test test/migration-runner.test.cjs
-node node_modules/typescript/bin/tsc -p tsconfig.build.json
-# Disposable localhost test only; use your local development PostgreSQL credentials.
+node node_modules/typescript/bin/tsc --noEmit
 TEST_MIGRATION_ADMIN_URL=<localhost-connection-ending-in-/postgres> \
-TEST_MIGRATION_PG_CONTAINER=<local-postgres-container-if-host-pg_dump-is-older> \
+TEST_MIGRATION_PG_CONTAINER=<local-container-if-host-pg_dump-is-older> \
 TEST_MIGRATION_DOMAIN_TESTS=1 \
 node --test test/migration-runner.integration.cjs
-
-docker build -f docker/migrations.Dockerfile -t bvbtips-migrations:review .
-docker run --rm --network none bvbtips-migrations:review node scripts/migrations/runner.cjs artifacts
-docker build -f docker/backend.Dockerfile -t bvbtips-backend:migration-review .
 ```
 
-The upgrade regression creates its own random `migration_runner_…` database on localhost, builds the historical 23-migration fixture using the existing backup-gated Clerk bootstrap on that **empty test database**, adds legacy fixtures, applies only the four pending migrations through the new runner, and verifies preservation and repeatability. It removes only its own random database in cleanup. It never targets existing local/QA/production records. It requires current compiled backend tools and pg_dump/pg_restore matching the local server (or the local container option).
+The test-only TEST_MIGRATION_* variables are not deployment variables. The fixture enforces localhost, creates its own random migration_runner_ database, bootstraps the historical empty Clerk fixture through its existing backup-gated tool, then applies the four additions using only DATABASE_URL. It verifies preservation, repeatability, startup blocking at 23 and acceptance at 27, then drops only its own disposable database. Existing local, QA and production data are never targeted.
 
-Verified locally for this change: 14 offline runner/configuration/startup tests; startup blocked at 23 migrations and allowed at 27; a real 23-to-27 PostgreSQL upgrade with legacy registered/guest/combined feedback and unchanged source fingerprints; successful no-op rerun; 89 existing integration tests across five suites (match invitations, feedback approvals, guest privacy, account privacy and historical feedback compatibility); backend TypeScript compilation; and both Docker image builds. These are local results, not production verification.
+Validated locally after simplification: 14 runner/configuration tests, the real 23-to-27 upgrade using DATABASE_URL alone (including startup gating, source preservation and a no-op rerun), 89 domain integration tests across five suites, and the backend TypeScript check. Production was not connected to or modified.

@@ -17,7 +17,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "db:migrations:artifacts": "node scripts/migrations/runner.cjs artifacts",
     "db:migrations:plan": "node scripts/migrations/runner.cjs plan",
-    "db:migrations:deploy": "node scripts/migrations/runner.cjs deploy --execute --confirm-database railway",
+    "db:migrations:deploy": "node scripts/migrations/runner.cjs deploy --execute",
     "db:migrations:verify": "node scripts/migrations/runner.cjs verify",
     "test:migration-runner": "node --test test/migration-runner.test.cjs",
     "test:migration-runner:integration": "node --test test/migration-runner.integration.cjs",

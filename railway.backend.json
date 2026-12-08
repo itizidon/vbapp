@@ -6,7 +6,7 @@
   },
   "deploy": {
     "preDeployCommand": [
-      "node scripts/migrations/runner.cjs deploy --execute --confirm-database railway"
+      "node scripts/migrations/runner.cjs deploy --execute"
     ],
     "startCommand": "node scripts/migrations/start-backend.cjs"
   }

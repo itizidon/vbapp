@@ -2,7 +2,7 @@
 
 NestJS, GraphQL, Prisma and PostgreSQL application-domain storage, with Clerk as the only account, session and current player-profile authority. PostgreSQL has no User table or copied player directory.
 
-Production still at 23 migrations? Follow [the exact Railway recovery settings](docs/railway-production-quick-fix.md). The canonical backend configuration now selects the migration-capable Dockerfile and pre-deploy runner; review a backup before approving deployment.
+Production still at 23 migrations? Follow [the exact Railway recovery settings](docs/railway-production-quick-fix.md). The canonical backend configuration now selects the migration-capable Dockerfile and pre-deploy runner; migration setup uses only the existing `DATABASE_URL`.
 
 ## Run locally
 
@@ -71,7 +71,7 @@ The Clerk fresh-start migration intentionally refuses ordinary unreviewed migrat
 
 ## Internal player ratings V1
 
-The complete internal skill rating system and self-assessment history are implemented separately from feedback averages. See [architecture, formulas, API, migration and backfill instructions](docs/internal-ratings.md). Analytics offers Internal Rating and Self-Assessment history modes alongside Daily Average and Each Feedback. The canonical `railway.backend.json` selects the migration-capable Dockerfile and guarded pre-deploy runner. `start:prod` verifies the database before loading the API; it never applies migrations itself. Review a durable backup and configure the production target guards before approving deployment. See [production migration deployment](docs/production-migration-deployment.md).
+The complete internal skill rating system and self-assessment history are implemented separately from feedback averages. See [architecture, formulas, API, migration and backfill instructions](docs/internal-ratings.md). Analytics offers Internal Rating and Self-Assessment history modes alongside Daily Average and Each Feedback. The canonical `railway.backend.json` selects the migration-capable Dockerfile and guarded pre-deploy runner. `start:prod` verifies the database before loading the API; it never applies migrations itself. Migrations use the existing `DATABASE_URL`; no migration-specific environment variables are required. See [production migration deployment](docs/production-migration-deployment.md).
 
 ## Assigned feedback approvals
 

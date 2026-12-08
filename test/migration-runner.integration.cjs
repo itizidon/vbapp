@@ -43,21 +43,14 @@ test(
       DATABASE_URL: url.href,
       NODE_ENV: "test",
       APP_ENV: "test",
-      MIGRATION_TEST_LOCAL: "1",
-      RAILWAY_PROJECT_ID: "test",
-      RAILWAY_ENVIRONMENT_ID: "test",
-      MIGRATION_DATABASE_SERVICE_ID: "test",
-      MIGRATION_EXPECTED_PROJECT_ID: "test",
-      MIGRATION_EXPECTED_ENVIRONMENT_ID: "test",
-      MIGRATION_EXPECTED_DATABASE_SERVICE_ID: "test",
-      MIGRATION_EXPECTED_DATABASE_HOST: parsed.hostname,
-      MIGRATION_EXPECTED_DATABASE_NAME: name,
-      MIGRATION_BACKUP_REFERENCE: "disposable-local-fixture-no-production-data",
     };
     const run = (script, args, cwd = root) => {
       const result = spawnSync(process.execPath, [script, ...args], {
         cwd,
-        env,
+        env:
+          script === join(root, "scripts/migrations/runner.cjs")
+            ? { DATABASE_URL: url.href }
+            : env,
         encoding: "utf8",
         timeout: 180000,
       });
@@ -146,7 +139,7 @@ test(
       let serving = false;
       await assert.rejects(
         startBackend({
-          verify: () => verifyMain(["verify"], env),
+          verify: () => verifyMain(["verify"], { DATABASE_URL: url.href }),
           serve: () => {
             serving = true;
           },
@@ -163,23 +156,13 @@ test(
       await assert.rejects(
         db.match.findMany({ take: 1, include: { participants: true } }),
       );
-      if (process.env.TEST_MIGRATION_SKIP_BACKUP === "1") {
-        delete env.MIGRATION_BACKUP_REFERENCE;
-        env.MIGRATION_SKIP_BACKUP = "true";
-      }
       const deployed = run(join(root, "scripts/migrations/runner.cjs"), [
         "deploy",
         "--execute",
-        "--confirm-database",
-        name,
       ]);
       assert.ok(deployed.includes('"sourceDataPreserved":true'));
-      if (process.env.TEST_MIGRATION_SKIP_BACKUP === "1") {
-        assert.ok(deployed.includes('"backupReferenceProvided":false'));
-        assert.ok(deployed.includes('"backupSkipped":true'));
-      }
       await startBackend({
-        verify: () => verifyMain(["verify"], env),
+        verify: () => verifyMain(["verify"], { DATABASE_URL: url.href }),
         serve: () => {
           serving = true;
         },
@@ -257,12 +240,7 @@ test(
         assert.equal(result.status, 0, result.stdout + result.stderr);
       }
       // Rerun is a no-op and preserves all records, including new preference values.
-      run(join(root, "scripts/migrations/runner.cjs"), [
-        "deploy",
-        "--execute",
-        "--confirm-database",
-        name,
-      ]);
+      run(join(root, "scripts/migrations/runner.cjs"), ["deploy", "--execute"]);
       const migrationRows =
         await db.$queryRaw`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
       assert.equal(migrationRows.length, 27);

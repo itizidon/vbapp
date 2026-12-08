@@ -64,57 +64,23 @@ function artifacts() {
   return manifest;
 }
 function target(env) {
-  const required = [
-    "DATABASE_URL",
-    "APP_ENV",
-    "RAILWAY_PROJECT_ID",
-    "RAILWAY_ENVIRONMENT_ID",
-    "MIGRATION_DATABASE_SERVICE_ID",
-    "MIGRATION_EXPECTED_PROJECT_ID",
-    "MIGRATION_EXPECTED_ENVIRONMENT_ID",
-    "MIGRATION_EXPECTED_DATABASE_SERVICE_ID",
-    "MIGRATION_EXPECTED_DATABASE_HOST",
-    "MIGRATION_EXPECTED_DATABASE_NAME",
-  ];
-  for (const key of required)
-    if (!env[key]?.trim()) throw Error(`Required variable: ${key}`);
-  const url = new URL(env.DATABASE_URL);
+  if (!env.DATABASE_URL?.trim()) throw Error("Required variable: DATABASE_URL");
+  let url;
+  try {
+    url = new URL(env.DATABASE_URL);
+  } catch {
+    throw Error("DATABASE_URL must be a valid PostgreSQL connection URL");
+  }
   if (!["postgres:", "postgresql:"].includes(url.protocol))
     throw Error("PostgreSQL is required");
+  const database = decodeURIComponent(url.pathname.slice(1));
+  if (!url.hostname || !database)
+    throw Error("DATABASE_URL must include a host and database name");
   if (
     url.searchParams.has("schema") &&
     url.searchParams.get("schema") !== "public"
   )
     throw Error("Only the reviewed public schema is supported");
-  const database = decodeURIComponent(url.pathname.slice(1));
-  for (const [actual, expected] of [
-    ["RAILWAY_PROJECT_ID", "MIGRATION_EXPECTED_PROJECT_ID"],
-    ["RAILWAY_ENVIRONMENT_ID", "MIGRATION_EXPECTED_ENVIRONMENT_ID"],
-    ["MIGRATION_DATABASE_SERVICE_ID", "MIGRATION_EXPECTED_DATABASE_SERVICE_ID"],
-  ]) {
-    if (env[actual] !== env[expected])
-      throw Error(`Target mismatch: ${actual}`);
-  }
-  if (
-    url.hostname !== env.MIGRATION_EXPECTED_DATABASE_HOST ||
-    database !== env.MIGRATION_EXPECTED_DATABASE_NAME
-  )
-    throw Error("Database host/name do not match the approved target");
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const test =
-    env.APP_ENV === "test" &&
-    env.MIGRATION_TEST_LOCAL === "1" &&
-    local &&
-    database.startsWith("migration_runner_");
-  if (
-    !test &&
-    (!["production", "qa"].includes(env.APP_ENV) ||
-      !url.hostname.endsWith(".railway.internal") ||
-      local)
-  )
-    throw Error(
-      "Use the selected Railway private PostgreSQL service, or a guarded disposable local test database",
-    );
   if (env.PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK)
     throw Error("Prisma advisory locking must remain enabled");
   return {
@@ -122,11 +88,26 @@ function target(env) {
     port: url.port || "5432",
     database,
     schema: "public",
-    appEnvironment: env.APP_ENV,
-    projectId: env.RAILWAY_PROJECT_ID,
-    environmentId: env.RAILWAY_ENVIRONMENT_ID,
-    databaseServiceId: env.MIGRATION_DATABASE_SERVICE_ID,
   };
+}
+function validateArgs(args, database) {
+  if (args[0] === "deploy") {
+    // Retain the old confirmation syntax for existing Railway UI overrides.
+    const simple = args.length === 2 && args[1] === "--execute";
+    const legacy =
+      args.length === 4 &&
+      args[1] === "--execute" &&
+      args[2] === "--confirm-database";
+    if (!simple && !legacy)
+      throw Error("Use: node scripts/migrations/runner.cjs deploy --execute");
+    if (legacy && args[3] !== database)
+      throw Error(
+        "--confirm-database does not match the database in DATABASE_URL",
+      );
+  } else if (args.length !== 1)
+    throw Error(
+      "Use the exact documented command: artifacts | plan | deploy --execute | verify",
+    );
 }
 function migrationState(manifest, rows) {
   if (rows.some((row) => !row.finished_at && !row.rolled_back_at))
@@ -231,22 +212,10 @@ async function verify(db, manifest) {
     throw Error("Expected feedback columns are missing");
   return { ...state, invalidParticipantStates: 0, prismaReads: "passed" };
 }
-function backupPolicy(env) {
-  const backupReferenceProvided = !!env.MIGRATION_BACKUP_REFERENCE?.trim();
-  const backupSkipped =
-    !backupReferenceProvided && env.MIGRATION_SKIP_BACKUP === "true";
-  if (!backupReferenceProvided && !backupSkipped)
-    throw Error(
-      "Set MIGRATION_BACKUP_REFERENCE, or explicitly set MIGRATION_SKIP_BACKUP=true to proceed without a backup.",
-    );
-  return { backupReferenceProvided, backupSkipped };
-}
 async function main(args = process.argv.slice(2), env = process.env) {
   const command = args[0] ?? "artifacts";
   if (!["artifacts", "plan", "deploy", "verify"].includes(command))
-    throw Error(
-      "Commands: artifacts | plan | deploy --execute --confirm-database NAME | verify",
-    );
+    throw Error("Commands: artifacts | plan | deploy --execute | verify");
   const manifest = artifacts();
   if (command === "artifacts") {
     console.log(
@@ -258,25 +227,8 @@ async function main(args = process.argv.slice(2), env = process.env) {
     );
     return;
   }
-  const expectedArgs =
-    command === "deploy"
-      ? [
-          "deploy",
-          "--execute",
-          "--confirm-database",
-          env.MIGRATION_EXPECTED_DATABASE_NAME,
-        ]
-      : [command];
-  if (JSON.stringify(args) !== JSON.stringify(expectedArgs))
-    throw Error(
-      "Use the exact documented command; deployment requires --execute and --confirm-database NAME",
-    );
   const destination = target(env);
-  const backup = command === "deploy" ? backupPolicy(env) : undefined;
-  if (backup?.backupSkipped)
-    console.warn(
-      "Proceeding without a database backup at the operator's explicit request.",
-    );
+  validateArgs(args, destination.database);
   const { PrismaClient } = require("@prisma/client");
   const db = new PrismaClient({
     datasources: { db: { url: env.DATABASE_URL } },
@@ -284,7 +236,7 @@ async function main(args = process.argv.slice(2), env = process.env) {
   try {
     const state = await inspect(db, manifest);
     if (state.database !== destination.database)
-      throw Error("Connected database does not match the approved target");
+      throw Error("Connected database does not match DATABASE_URL");
     console.log(
       JSON.stringify({
         target: destination,
@@ -323,7 +275,6 @@ async function main(args = process.argv.slice(2), env = process.env) {
         sourceDataPreserved: true,
         baselineParticipants:
           "unchanged legacy data; new status defaults to ACCEPTED",
-        ...backup,
       }),
     );
   } finally {
@@ -340,11 +291,11 @@ if (require.main === module)
     process.exitCode = 1;
   });
 module.exports = {
-  backupPolicy,
   APPROVED,
   SOURCE_TABLES,
   artifacts,
   target,
+  validateArgs,
   migrationState,
   assertPreserved,
   inspect,
