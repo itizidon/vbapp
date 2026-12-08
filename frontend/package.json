@@ -14,7 +14,8 @@
     "test:e2e:bulk": "playwright test --config=playwright.bulk.config.ts",
     "test:e2e:navigation": "playwright test --config=playwright.navigation.config.ts",
     "test:e2e:match-feedback": "playwright test --config=playwright.match-feedback.config.ts",
-    "test:e2e:analytics": "playwright test --config=playwright.analytics.config.ts"
+    "test:e2e:analytics": "playwright test --config=playwright.analytics.config.ts",
+    "test:e2e:guest-names": "playwright test --config=playwright.guest-names.config.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.6",

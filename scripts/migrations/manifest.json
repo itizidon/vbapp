@@ -1,0 +1,113 @@
+{
+  "prismaVersion": "6.19.3",
+  "migrations": [
+    {
+      "name": "20261106000000_initial",
+      "sha256": "26b30672f58fa35591a69d29033d59e8f7561e5e4797a3e7cb3962d21f6f9e50"
+    },
+    {
+      "name": "20261106010000_player_ratings",
+      "sha256": "768b8ee0e5e6a85ca233d1127b5375e8097a2811490c529df263c03057c8a949"
+    },
+    {
+      "name": "20261108000000_account_visibility",
+      "sha256": "63a16510ce7dbe845094e7186cec98ea521ae1b971b261ac2051b860765246fb"
+    },
+    {
+      "name": "20261109000000_reusable_feedback_links",
+      "sha256": "f5f82c675c126d79d0e7e0252adacc1a253505c0cb60cf9273f9e3924cdb6833"
+    },
+    {
+      "name": "20261110000000_volleyball_categories",
+      "sha256": "688857daabbf89a56582554e950389e5e58540d41e0ae566a04b4604d8930a7a"
+    },
+    {
+      "name": "20261111000000_remove_unused_calculated_ratings",
+      "sha256": "7ca8cde45027b0079cd8b408d42e5dc9d95901dfd246ba299ad257eb3a3e9bb6"
+    },
+    {
+      "name": "20261111010000_internal_ratings",
+      "sha256": "dab9ec343fa878d1e3901e61e78bbf04695430a4695a89c01b1e995ce07df9a7"
+    },
+    {
+      "name": "20261112000000_feedback_approvals",
+      "sha256": "49429f65099c4ffca758be02cd57ea788cf92ac48d2aa12d3474b5188fdf8fc3"
+    },
+    {
+      "name": "20261112010000_feedback_form_assignment",
+      "sha256": "23c7c41cee34d42e0f757a8191477b0f9fd35398c2937b2c4658d20e0f0b115d"
+    },
+    {
+      "name": "20261112020000_feedback_reviewer_weight_snapshot",
+      "sha256": "3967aa80643eed6e96955ca02361b85471a1adb272de4e8a52468d75a41cf28c"
+    },
+    {
+      "name": "20261113000000_multi_match_feedback",
+      "sha256": "437d69082c63dfa127c8fcd9c02bbf078357b6b4d224cc44c3185365c4243647"
+    },
+    {
+      "name": "20261116000000_feedback_processing",
+      "sha256": "583daaa3e6ca9b167767d1e06135983f9e083fd32a660b601697ae348d1a7b18"
+    },
+    {
+      "name": "20261117000000_player_feedback_profiles",
+      "sha256": "11dff744af4c7f26de96481a1a7db7f8b90d5b31eae3b768f71b912aaebe9d6e"
+    },
+    {
+      "name": "20261118000000_ai_coach",
+      "sha256": "fdd14831ff3234291d2126f06084abcc2836d6538a7d78410854cd3f7c6572a1"
+    },
+    {
+      "name": "20261119000000_feedback_privacy_purposes",
+      "sha256": "93200c5d972c4e842572031de5409a14605e1700fdc0e4b1f7ac8beb2bea5a6c"
+    },
+    {
+      "name": "20261120000000_decimal_feedback_ratings",
+      "sha256": "dcdc7cba6987274343ff7a924d4333e56a507668ea207fbfcf382d5dbe90a0e8"
+    },
+    {
+      "name": "20261121000000_separate_ai_rating_eligibility",
+      "sha256": "33be350a705c2d1265664ead7da4fab271bfd8579b6b07901765c74fd077796a"
+    },
+    {
+      "name": "20261122000000_training_library",
+      "sha256": "4d2f12b2c86e4d70ab2007d137bcba6fb7dc6db03df3822f706a38f6477a9e3f"
+    },
+    {
+      "name": "20261123000000_motion_comparison",
+      "sha256": "cb59d0804d8d38439b80baa750f768e274eaf8cc1d7cf791aca8f592094626b5"
+    },
+    {
+      "name": "20261124000000_social_auth",
+      "sha256": "41db4b9fc6b2128c8e91db416b0fa372e86602a65236f2cb8b4ca5b7fdfcbbb5"
+    },
+    {
+      "name": "20261124010000_oauth_deletion_replay",
+      "sha256": "2d3930e1e5624a568157376fe74a52996b0b5824b46412937abe57b75b1f32cd"
+    },
+    {
+      "name": "20261125000000_email_verification",
+      "sha256": "9aaa3be9b502a6b91b0f1352be7e901a6c626b1e8df1daa1c80d50cb2c1a304a"
+    },
+    {
+      "name": "20261126000000_clerk_identity_cutover",
+      "sha256": "18a83738834cd85eb36a4990aa137bba0431a3dd7c020edf9537092b632081fb"
+    },
+    {
+      "name": "20261205000000_match_participation_invitations",
+      "sha256": "986f94d1e4c0ac9741fb5f9cd90b4b33a49cb4243964e183a5cbfbae81f615e6"
+    },
+    {
+      "name": "20261205010000_account_feedback_privacy",
+      "sha256": "c205bf07571177c7e37109542cfadb4f1149fd466b1b8c36b48f9c0eb04a1929"
+    },
+    {
+      "name": "20261206000000_guest_submission_authorization",
+      "sha256": "24306654cddbe373e270ce6a05c31fd16633f7ad4ececfb785c3936610a97fbf"
+    },
+    {
+      "name": "20261207000000_feedback_match_identity",
+      "sha256": "47ec02bc77c253b16ea8898a1336caa0d4cc6ee4f129a3e5cb57866cc868d5ee"
+    }
+  ]
+}

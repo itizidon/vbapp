@@ -1,4 +1,5 @@
 "use client";
+import { GuestNameAccountContext } from "@/lib/guest-names";
 import { useAuth } from "@clerk/nextjs";
 import { useState, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -39,5 +40,9 @@ export function ClerkProviders({ children }: { children: React.ReactNode }) {
         Loading your session…
       </p>
     );
-  return <Providers key={userId ?? "anonymous"}>{children}</Providers>;
+  return (
+    <GuestNameAccountContext.Provider key={userId ?? "anonymous"} value={userId ?? null}>
+      <Providers>{children}</Providers>
+    </GuestNameAccountContext.Provider>
+  );
 }

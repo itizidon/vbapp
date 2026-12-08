@@ -1,4 +1,9 @@
 "use client";
+import {
+  accountGuestScope,
+  rememberGuestNames,
+  useGuestNameAccount,
+} from "@/lib/guest-names";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +31,7 @@ import {
 import { ErrorState, Pending } from "./common";
 import { ParticipantPicker } from "./participant-picker";
 export function CreateMatchDialog() {
+  const guestScope = accountGuestScope(useGuestNameAccount());
   const [open, setOpen] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [guests, setGuests] = useState<DraftGuest[]>([]);
@@ -67,6 +73,10 @@ export function CreateMatchDialog() {
       return response.createMatch;
     },
     onSuccess: (match) => {
+      rememberGuestNames(
+        guestScope,
+        (match.participants ?? []).filter(p => !p.userId).map(p => p.guestName ?? ""),
+      );
       client.setQueryData(["match", match.id], { match });
       void client.invalidateQueries({
         queryKey: ["matches"],

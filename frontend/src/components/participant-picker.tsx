@@ -1,4 +1,9 @@
 "use client";
+import { GuestNameAutocomplete } from "./guest-name-autocomplete";
+import {
+  accountGuestScope,
+  useGuestNameAccount,
+} from "@/lib/guest-names";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X, UserRound } from "lucide-react";
@@ -52,6 +57,7 @@ function TeamPicker({
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [guestName, setGuestName] = useState("");
+  const guestScope = accountGuestScope(useGuestNameAccount());
   const [error, setError] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 250);
@@ -240,23 +246,22 @@ function TeamPicker({
         )}
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <label className="field min-w-0 flex-1">
-          Guest name
-          <input
-            value={guestName}
-            onChange={(event) => setGuestName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                addGuest();
-              }
-            }}
-            autoComplete="off"
-            placeholder="Enter a guest’s name"
-            maxLength={100}
-            disabled={full || disabled}
-          />
-        </label>
+        <GuestNameAutocomplete
+          label="Guest name"
+          scope={guestScope}
+          value={guestName}
+          onValueChange={setGuestName}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addGuest();
+            }
+          }}
+          autoComplete="off"
+          placeholder="Enter a guest’s name"
+          maxLength={100}
+          disabled={full || disabled}
+        />
         <Button
           type="button"
           variant="outline"

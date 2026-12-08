@@ -1,4 +1,5 @@
 import React from "react";
+import { GuestNameAccountContext, readGuestNames, readLastGuestReviewer, reviewerGuestScope, rememberGuestNames } from "../src/lib/guest-names";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -142,6 +143,7 @@ function setup({
     },
   );
   render(
+    <GuestNameAccountContext.Provider value={session.data?.me.id ?? null}>
     <QueryClientProvider client={client}>
       <FeedbackSubmissionForm
         recipientId="player"
@@ -149,7 +151,8 @@ function setup({
         token="signed-invite"
         guestOnly={guestOnly}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
+    </GuestNameAccountContext.Provider>,
   );
   return fetcher;
 }
@@ -181,6 +184,7 @@ async function ready(cards = true) {
     fireEvent.click(screen.getByRole("button", { name: "Card Review" }));
 }
 afterEach(() => {
+  localStorage.clear();
   session.data = undefined;
   navigation.search = "";
   navigation.push.mockReset();
@@ -1347,4 +1351,61 @@ it("leaves General Feedback repeatable and handles a stale server conflict with 
 
 it("keeps existing review links available when every invited match was already reviewed",async()=>{
  session.data={me:{id:"reviewer",username:"Reviewer"}};setup({requestMatches:requestedMatches,reviewMode:"COMBINED_MATCHES",conflicts:requestedMatches.map((m,i)=>({matchId:m.id,feedbackId:`existing-${i}`,canView:true,description:`Reviewed match ${i}`}))});await ready(false);await screen.findByText("All matches in this request have already been reviewed. View your existing reviews above.");expect(screen.getAllByRole("link",{name:"View existing review"})).toHaveLength(2);expect(screen.queryByRole("button",{name:"Deselect already reviewed matches"})).not.toBeInTheDocument();
+});
+
+it("remembers an anonymous reviewer only after success and preserves ordinary no-AI submission", async () => {
+  const fetcher = setup();
+  await ready(false);
+  name("  Michael Chen  ");
+  expect(readGuestNames("guest-reviewer")).toEqual([]);
+  rating("Attacking", 4);
+  fireEvent.click(screen.getByRole("button", { name: "Review & Submit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }));
+  await screen.findByRole("heading", { name: "Thanks for your feedback." });
+  expect(readGuestNames("guest-reviewer")).toEqual(["Michael Chen"]);
+  expect(readLastGuestReviewer("guest-reviewer")).toBe("Michael Chen");
+  expect(calls(fetcher)[0].variables.input).toMatchObject({asGuest:true, guestName:"Michael Chen", guestSubmissionAction:"SUBMIT_FEEDBACK"});
+});
+it("does not remember a guest name from a failed feedback submission", async () => {
+  setup({fail:true});
+  await ready(false);
+  name("Unsaved reviewer");
+  rating("Attacking", 4);
+  fireEvent.click(screen.getByRole("button", { name: "Review & Submit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit Feedback" }));
+  await screen.findByRole("alert");
+  expect(readGuestNames("guest-reviewer")).toEqual([]);
+  expect(readLastGuestReviewer("guest-reviewer")).toBeNull();
+});
+it("does not reuse remembered names or guest permissions when switching to a registered reviewer", async () => {
+  rememberGuestNames("guest-reviewer", ["Michael Chen"], true);
+  const fetcher = setup();
+  await ready(false);
+  const input = screen.getByRole("combobox", {name:/Guest name/});
+  expect(input).toHaveValue("");
+  fireEvent.focus(input);
+  fireEvent.click(screen.getByRole("option", {name:/Michael Chen/}));
+  fireEvent.click(screen.getByRole("button", {name:"Registered User"}));
+  expect(screen.queryByRole("combobox", {name:/Guest name/})).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox", {name:"Feedback giver"}), {target:{value:"Chosen"}});
+  fireEvent.click(await screen.findByRole("option", {name:/ChosenPlayer/}));
+  rating("Attacking", 4);
+  fireEvent.click(screen.getByRole("button", {name:"Review & Submit"}));
+  fireEvent.click(screen.getByRole("button", {name:"Submit Feedback"}));
+  await screen.findByRole("heading", {name:"Thanks for your feedback."});
+  expect(calls(fetcher)[0].variables.input.asGuest).toBe(false);
+  expect(calls(fetcher)[0].variables.input.guestName).toBeUndefined();
+  expect(readLastGuestReviewer("guest-reviewer")).toBe("Michael Chen");
+});
+it("keeps shared-device guest reviewers in the signed-in account namespace", async () => {
+  session.data = {me:{id:"owner-clerk-id",username:"AccountOwner"}};
+  setup({guestOnly:true});
+  await ready(false);
+  name("Shared device guest");
+  rating("Attacking", 4);
+  fireEvent.click(screen.getByRole("button", {name:"Review & Submit"}));
+  fireEvent.click(screen.getByRole("button", {name:"Submit Feedback"}));
+  await screen.findByRole("heading", {name:"Thanks for your feedback."});
+  expect(readGuestNames("guest-reviewer")).toEqual([]);
+  expect(readLastGuestReviewer(reviewerGuestScope("owner-clerk-id"))).toBe("Shared device guest");
 });

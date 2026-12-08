@@ -1,4 +1,10 @@
 "use client";
+import { GuestNameAutocomplete } from "./guest-name-autocomplete";
+import {
+  accountGuestScope,
+  rememberGuestNames,
+  useGuestNameAccount,
+} from "@/lib/guest-names";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -414,6 +420,7 @@ function AddPlayerForm({
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [guestName, setGuestName] = useState("");
+  const guestScope = accountGuestScope(useGuestNameAccount());
   const [validation, setValidation] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 250);
@@ -430,8 +437,10 @@ function AddPlayerForm({
         { input: { matchId: match.id, ...identity, teamId: teamId || null } },
       ),
     onSuccess: async (_data, identity) => {
-      if ("guestName" in identity) setGuestName("");
-      else setSearch("");
+      if ("guestName" in identity) {
+        rememberGuestNames(guestScope, [identity.guestName]);
+        setGuestName("");
+      } else setSearch("");
       setValidation("");
       await refresh();
     },
@@ -522,16 +531,15 @@ function AddPlayerForm({
         }}
         className="space-y-3"
       >
-        <label className="field">
-          Guest name
-          <input
-            value={guestName}
-            maxLength={100}
-            required
-            disabled={add.isPending || full}
-            onChange={(event) => setGuestName(event.target.value)}
-          />
-        </label>
+        <GuestNameAutocomplete
+          label="Guest name"
+          scope={guestScope}
+          value={guestName}
+          maxLength={100}
+          required
+          disabled={add.isPending || full}
+          onValueChange={setGuestName}
+        />
         <Button
           type="submit"
           variant="outline"

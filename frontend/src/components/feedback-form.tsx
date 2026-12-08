@@ -1,4 +1,10 @@
 "use client";
+import { GuestNameAutocomplete } from "./guest-name-autocomplete";
+import {
+  reviewerGuestScope,
+  rememberGuestNames,
+  useGuestNameAccount,
+} from "@/lib/guest-names";
 import { useRef, useState, useId, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, usePathname } from "next/navigation";
@@ -181,6 +187,7 @@ function FeedbackSubmissionFields({
     staleTime: 0,
     refetchOnMount: "always",
   });
+  const reviewerNameScope = reviewerGuestScope(useGuestNameAccount());
   const guestSession = followupGuest || !!catalog.data?.guestSession;
   const user = useUser(!guestOnly && !guestSession);
   const activeSession =
@@ -456,7 +463,8 @@ function FeedbackSubmissionFields({
         { input },
       );
     },
-    onSuccess: () => {
+    onSuccess: (_data, values) => {
+      if (guest) rememberGuestNames(reviewerNameScope, [values.guestName], true);
       client.invalidateQueries({queryKey:["personal-match-feedback"]});
       client.invalidateQueries({queryKey:["my-match-feedback-conflicts"]});
       client.invalidateQueries({ queryKey: ["feedback"] });
@@ -812,15 +820,18 @@ function FeedbackSubmissionFields({
                 </div>
                 {giverMode === "guest" ? (
                   <>
-                    <label className="field">
-                      Guest name <span className="font-normal">(optional)</span>
-                      <input
-                        autoComplete={guestOnly ? "off" : "name"}
-                        maxLength={100}
-                        placeholder="Enter your name"
-                        {...form.register("guestName")}
-                      />
-                    </label>
+                    <GuestNameAutocomplete
+                      label={<>Guest name <span className="font-normal">(optional)</span></>}
+                      scope={reviewerNameScope}
+                      reviewer
+                      maxLength={100}
+                      placeholder="Enter your name"
+                      name="guestName"
+                      value={form.watch("guestName")}
+                      onValueChange={value => form.setValue("guestName", value, { shouldDirty: true, shouldValidate: true })}
+                      ref={form.register("guestName").ref}
+                      onBlur={form.register("guestName").onBlur}
+                    />
                     {form.formState.errors.guestName && (
                       <p className="error">
                         {form.formState.errors.guestName.message}
