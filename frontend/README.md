@@ -20,6 +20,12 @@ Open http://localhost:3001. The backend needs PostgreSQL, migrations, and the Be
 
 For Railway or another reverse proxy, set `FRONTEND_URL=https://your-frontend-domain` in the frontend service and redeploy. The `/api/graphql` origin check uses that public URL instead of the internal request URL, preventing false `403 Request origin rejected` responses while continuing to reject other browser origins. Use the frontend URL you open in the browser, not the backend GraphQL URL. Without this variable, the check uses the request URL for local development. This setting does not restrict QA to invited users; a separate access gate is still needed for that.
 
+## Railway frontend build
+
+Set the frontend service Root Directory to `frontend`, Build Command to `npm run build`, and Start Command to `npm start`. Leave its Pre-deploy Command empty. The backend Dockerfile and migration commands belong only on the backend service.
+
+The frontend source is self-contained. `src/lib/player-profile.ts` contains the dependency-free calendar/height policy locally because Railway does not copy the backend's `src/common` directory into a frontend-root build. Keep its implementation identical to the backend policy; the repository's `test/player-profile-policy-parity.spec.ts` checks that they cannot silently diverge. No backend validation limits or profile behavior changed in this packaging fix.
+
 ## Navigation and pages
 
 Desktop/tablet primary navigation is **Matches**, **Feedback**, **Approvals**, **Analytics**. Account Settings is in the avatar menu. Mobile uses a safe-area-aware **Matches / Feedback / Approvals / More** bottom bar; More contains Analytics, Account Settings, training and theme. Search collapses into a dialog below 1280px. Content is centered at a maximum width of 1152px. See [responsive navigation and test notes](../docs/responsive-navigation.md).
