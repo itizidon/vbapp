@@ -27,14 +27,12 @@ const env = {
   MIGRATION_EXPECTED_DATABASE_NAME: "railway",
 };
 function applied(count = 23) {
-  return manifest.migrations
-    .slice(0, count)
-    .map((m) => ({
-      migration_name: m.name,
-      checksum: m.sha256,
-      finished_at: new Date(),
-      rolled_back_at: null,
-    }));
+  return manifest.migrations.slice(0, count).map((m) => ({
+    migration_name: m.name,
+    checksum: m.sha256,
+    finished_at: new Date(),
+    rolled_back_at: null,
+  }));
 }
 test("all 27 SQL artifacts match Git HEAD, including the four pending production migrations", () => {
   assert.equal(manifest.migrations.length, 27);
@@ -177,4 +175,59 @@ test("source fingerprint differences stop the rollout without destructive recove
       }),
     /Stop and investigate/,
   );
+});
+
+test("canonical Railway config selects the migration image, pre-deploy runner and guarded start", () => {
+  const config = JSON.parse(
+    readFileSync(join(root, "railway.backend.json"), "utf8"),
+  );
+  const alias = JSON.parse(
+    readFileSync(join(root, "railway.backend-migrations.json"), "utf8"),
+  );
+  assert.deepEqual(config, alias);
+  assert.equal(config.build.builder, "DOCKERFILE");
+  assert.equal(config.build.dockerfilePath, "docker/backend.Dockerfile");
+  assert.deepEqual(config.deploy.preDeployCommand, [
+    "node scripts/migrations/runner.cjs deploy --execute --confirm-database railway",
+  ]);
+  assert.equal(
+    config.deploy.startCommand,
+    "node scripts/migrations/start-backend.cjs",
+  );
+  const dockerfile = readFileSync(
+    join(root, config.build.dockerfilePath),
+    "utf8",
+  );
+  assert.ok(
+    dockerfile.includes('CMD ["node", "scripts/migrations/start-backend.cjs"]'),
+  );
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(pkg.scripts["start:prod"], config.deploy.startCommand);
+});
+test("backend startup verifies before loading any request-serving code", async () => {
+  const { startBackend } = require("../scripts/migrations/start-backend.cjs");
+  const calls = [];
+  await startBackend({
+    verify: async () => {
+      calls.push("verified");
+    },
+    serve: () => calls.push("serving"),
+  });
+  assert.deepEqual(calls, ["verified", "serving"]);
+});
+test("missing or invalid migrations prevent startup and never trigger migration execution", async () => {
+  const { startBackend } = require("../scripts/migrations/start-backend.cjs");
+  let started = false;
+  await assert.rejects(
+    startBackend({
+      verify: async () => {
+        throw Error("4 pending migrations");
+      },
+      serve: () => {
+        started = true;
+      },
+    }),
+    /pending migrations/,
+  );
+  assert.equal(started, false);
 });

@@ -24,4 +24,4 @@ COPY --from=build /app/package.json ./package.json
 RUN mkdir -p /app/src && chown node:node /app/src
 ENV NODE_ENV=production
 USER node
-CMD ["node", "dist/src/main.js"]
+CMD ["node", "scripts/migrations/start-backend.cjs"]

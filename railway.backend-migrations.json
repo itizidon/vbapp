@@ -8,6 +8,6 @@
     "preDeployCommand": [
       "node scripts/migrations/runner.cjs deploy --execute --confirm-database railway"
     ],
-    "startCommand": "node dist/src/main.js"
+    "startCommand": "node scripts/migrations/start-backend.cjs"
   }
 }

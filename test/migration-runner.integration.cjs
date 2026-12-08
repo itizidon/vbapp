@@ -139,6 +139,21 @@ test(
       }
       for (const gameId of games)
         await db.$executeRaw`INSERT INTO "FeedbackMatch"("feedbackId","matchId") VALUES(${feedback[0]}::uuid,${gameId}::uuid)`;
+      const { main: verifyMain } = require("../scripts/migrations/runner.cjs");
+      const {
+        startBackend,
+      } = require("../scripts/migrations/start-backend.cjs");
+      let serving = false;
+      await assert.rejects(
+        startBackend({
+          verify: () => verifyMain(["verify"], env),
+          serve: () => {
+            serving = true;
+          },
+        }),
+        /27/,
+      );
+      assert.equal(serving, false);
       const before = await snapshot(db);
       assert.ok(
         run(join(root, "scripts/migrations/runner.cjs"), ["plan"]).includes(
@@ -155,6 +170,13 @@ test(
         name,
       ]);
       assert.ok(deployed.includes('"sourceDataPreserved":true'));
+      await startBackend({
+        verify: () => verifyMain(["verify"], env),
+        serve: () => {
+          serving = true;
+        },
+      });
+      assert.equal(serving, true);
       assertPreserved(before, await snapshot(db));
       assert.equal(
         (

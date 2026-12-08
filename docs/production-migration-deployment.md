@@ -1,10 +1,10 @@
 # Production migration recovery: 23 to 27 migrations
 
-This is a reviewed plan, **not authorization to execute it**. No production connection, migration, reset, seed or deployment was performed while preparing these changes. Existing `railway.backend.json` remains unchanged; the new configuration files are opt-in. Commit the new runner/images/configuration before expecting Railway to use them. Do not commit `.env` or backup files.
+This is a reviewed plan, **not authorization to execute it**. No production connection, migration, reset, seed or deployment was performed while preparing these changes. The canonical `railway.backend.json` now selects the migration-capable backend Dockerfile, the guarded pre-deploy command, and read-only startup verification. `railway.backend-migrations.json` is an identical compatibility alias. These changes do not change Railway settings or deploy anything from this workspace; explicitly review and approve the rollout. Commit the new runner/images/configuration before expecting Railway to use them. Do not commit `.env` or backup files.
 
 ## Findings
 
-All four SQL files are tracked, unchanged from Git HEAD, and included in the 27-entry SHA-256 manifest (`scripts/migrations/manifest.json`). Their introducing commit is `7eb5d08`. The existing backend Railway configuration builds with `pnpm build`, starts with `pnpm start:prod`, and has an **empty pre-deploy command**. There was no backend Dockerfile establishing a predictable runtime. `.dockerignore` excludes neither `prisma/` nor `scripts/migrations/`.
+All four SQL files are tracked, unchanged from Git HEAD, and included in the 27-entry SHA-256 manifest (`scripts/migrations/manifest.json`). Their introducing commit is `7eb5d08`. The original backend Railway configuration built with `pnpm build`, started with `pnpm start:prod`, and had an **empty pre-deploy command**. The earlier repair supplied only an opt-in configuration, so deploying its commit alone did not enable migrations. The canonical file is now corrected to use `docker/backend.Dockerfile` and the pre-deploy runner. `.dockerignore` excludes neither `prisma/` nor `scripts/migrations/`.
 
 The reported production absence of `MatchParticipant.status` is consistent with the first missing migration. Recorded migration count is not sufficient proof of schema correctness; the runner also checks applied checksums and performs real generated Prisma Client queries after migration. Production itself has not been inspected from this workspace. A shell missing `node` could be a PATH problem or an image problem; the replacement images explicitly provide `/usr/local/bin/node` and avoid requiring pnpm at runtime.
 
@@ -26,7 +26,7 @@ All four are transactional. They contain no DROP/TRUNCATE/DELETE of source table
 3. Take a Railway database backup/snapshot (or an independently verified matching-version pg_dump backup) and record its durable reference and restore procedure. A backup in an ephemeral application container is insufficient. The runner requires an acknowledgement reference; it cannot establish that a Railway snapshot is restorable.
 4. Schedule maintenance. Pause writes from the frontend, backend replicas, scheduled tasks and AI workers for the actual migration and before/after fingerprint checks. The old application can otherwise keep writing while pre-deploy runs. Compare pre/post hashes only while writes are paused.
 5. Review the preview: normally `applied:23`, `pending` exactly the four names in the table, `total:27`, expected target IDs/host/name. Failed records, checksum changes, history gaps or a pre-Clerk baseline are blockers. Do not resolve them blindly.
-6. Only then authorize execution. The JSON templates do not get selected automatically by this change.
+6. Only then authorize execution. Railway must select the canonical file or equivalent UI settings; merely committing a custom-named configuration file does not select it.
 
 ## Runner service variables
 
@@ -96,7 +96,7 @@ Service build: Dockerfile `docker/migrations.Dockerfile`, **no custom Build Comm
 
 ## Reliable future backend pre-deploy
 
-After the one-time repair succeeds, use the opt-in `railway.backend-migrations.json`, or these exact UI settings on the backend:
+After the one-time repair succeeds, select `railway.backend.json` (the compatibility alias `railway.backend-migrations.json` is equivalent), or enter these exact UI settings on the backend:
 
 ```dotenv
 RAILWAY_DOCKERFILE_PATH=docker/backend.Dockerfile
@@ -104,10 +104,12 @@ RAILWAY_DOCKERFILE_PATH=docker/backend.Dockerfile
 
 - Build Command: **empty** (the Dockerfile builds the application).
 - Pre-deploy Command: `node scripts/migrations/runner.cjs deploy --execute --confirm-database railway`
-- Start Command: `node dist/src/main.js`
+- Start Command: `node scripts/migrations/start-backend.cjs`
 - Configure the same reviewed target guards and a current durable backup reference.
 
 This is the web/API image, not a replacement for `video-worker/Dockerfile`; leave worker-service image configuration unchanged.
+
+The image CMD, Railway Start Command and `pnpm start:prod` all use `node scripts/migrations/start-backend.cjs`. This performs **read-only verification** and refuses to import the API when migrations are missing or the target is wrong. It does not run migrations, seed data, or listen for requests before verification. This protects against an accidentally omitted pre-deploy command; an arbitrary custom Start Command that directly runs `dist/src/main.js` would bypass it and must be removed.
 
 The runtime image includes Node at `/usr/local/bin/node`, Prisma CLI and generated Client 6.19.3, schema and all migrations, and a writable schema-output directory for Nest. It does not require pnpm in the runtime shell. A failed pre-deploy exits nonzero and blocks the replacement app from starting. Railway runs pre-deploy in a separate container with the service variables and private networking; do not rely on a pre-deploy filesystem for backups. See [Railway pre-deploy documentation](https://docs.railway.com/deployments/pre-deploy-command) and [custom Dockerfile settings](https://docs.railway.com/builds/dockerfiles).
 
@@ -143,4 +145,4 @@ docker build -f docker/backend.Dockerfile -t bvbtips-backend:migration-review .
 
 The upgrade regression creates its own random `migration_runner_…` database on localhost, builds the historical 23-migration fixture using the existing backup-gated Clerk bootstrap on that **empty test database**, adds legacy fixtures, applies only the four pending migrations through the new runner, and verifies preservation and repeatability. It removes only its own random database in cleanup. It never targets existing local/QA/production records. It requires current compiled backend tools and pg_dump/pg_restore matching the local server (or the local container option).
 
-Verified locally for this change: 11 offline runner tests; a real 23-to-27 PostgreSQL upgrade with legacy registered/guest/combined feedback and unchanged source fingerprints; successful no-op rerun; 89 existing integration tests across five suites (match invitations, feedback approvals, guest privacy, account privacy and historical feedback compatibility); backend TypeScript compilation; and both Docker image builds. These are local results, not production verification.
+Verified locally for this change: 14 offline runner/configuration/startup tests; startup blocked at 23 migrations and allowed at 27; a real 23-to-27 PostgreSQL upgrade with legacy registered/guest/combined feedback and unchanged source fingerprints; successful no-op rerun; 89 existing integration tests across five suites (match invitations, feedback approvals, guest privacy, account privacy and historical feedback compatibility); backend TypeScript compilation; and both Docker image builds. These are local results, not production verification.

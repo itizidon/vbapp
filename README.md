@@ -2,6 +2,8 @@
 
 NestJS, GraphQL, Prisma and PostgreSQL application-domain storage, with Clerk as the only account, session and current player-profile authority. PostgreSQL has no User table or copied player directory.
 
+Production still at 23 migrations? Follow [the exact Railway recovery settings](docs/railway-production-quick-fix.md). The canonical backend configuration now selects the migration-capable Dockerfile and pre-deploy runner; review a backup before approving deployment.
+
 ## Run locally
 
 Configure a Clerk development application and both environment files as described in [Clerk setup and migration](docs/clerk-migration.md). Existing installations require an explicitly reviewed, backed-up fresh-start cutover before this release can run. See the [completed local verification report](docs/clerk-verification.md) for this workspace.
@@ -56,7 +58,7 @@ Match/feedback arrays now return at most 11 rows (10 results plus lookahead). `u
 
 ## Railway QA build and access
 
-Backend `pnpm build` explicitly generates Prisma Client before Nest compilation. Prisma and `@prisma/client` remain on the existing compatible 6.19.x versions, with the `prisma-client-js` generator and imports from `@prisma/client`. Build dependencies, including Prisma CLI and Nest CLI, must be installed during the build stage. Run `pnpm install --frozen-lockfile`, then `pnpm build`, from the backend directory. The build does not execute migrations or seed data; `pnpm start:prod` runs `dist/src/main.js`. The seed remains separately available through `pnpm prisma:seed` and creates catalog content only.
+Backend `pnpm build` explicitly generates Prisma Client before Nest compilation. Prisma and `@prisma/client` remain on the existing compatible 6.19.x versions, with the `prisma-client-js` generator and imports from `@prisma/client`. Build dependencies, including Prisma CLI and Nest CLI, must be installed during the build stage. Run `pnpm install --frozen-lockfile`, then `pnpm build`, from the backend directory. The build does not execute migrations or seed data; `pnpm start:prod` verifies the reviewed 27-migration schema and then loads `dist/src/main.js`; local development still uses `pnpm start:dev`. The seed remains separately available through `pnpm prisma:seed` and creates catalog content only.
 
 The current app permits public registration and has deliberately public player-profile and guest-feedback endpoints. `APP_ENV=qa`, CORS, and hidden signup links do not restrict access to approved testers. Protect the entire QA frontend with an identity-aware access gateway (such as Cloudflare Access restricted to tester email addresses), covering `/api/graphql` and `/f/*` as well as pages. Ensure the Railway origin domain cannot bypass this gate. Keep the backend and PostgreSQL private inside Railway; the Next.js server can call the backend over its internal hostname. A QA-only HTTP Basic Auth gateway is an alternative for a small tester group, provided every route and alternate origin is covered.
 
@@ -69,7 +71,7 @@ The Clerk fresh-start migration intentionally refuses ordinary unreviewed migrat
 
 ## Internal player ratings V1
 
-The complete internal skill rating system and self-assessment history are implemented separately from feedback averages. See [architecture, formulas, API, migration and backfill instructions](docs/internal-ratings.md). Analytics offers Internal Rating and Self-Assessment history modes alongside Daily Average and Each Feedback. The Railway config now explicitly clears automatic pre-deploy migration commands: migrations and the optional backfill must be run by an authorized release operator before the new API serves traffic.
+The complete internal skill rating system and self-assessment history are implemented separately from feedback averages. See [architecture, formulas, API, migration and backfill instructions](docs/internal-ratings.md). Analytics offers Internal Rating and Self-Assessment history modes alongside Daily Average and Each Feedback. The canonical `railway.backend.json` selects the migration-capable Dockerfile and guarded pre-deploy runner. `start:prod` verifies the database before loading the API; it never applies migrations itself. Review a durable backup and configure the production target guards before approving deployment. See [production migration deployment](docs/production-migration-deployment.md).
 
 ## Assigned feedback approvals
 
