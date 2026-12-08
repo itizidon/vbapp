@@ -24,28 +24,21 @@ export const AnalyticsChart = memo(function AnalyticsChart({
   data,
   categories,
   individual = false,
-  compare = false,
   reviews = [],
   win = false,
 }: {
   data: TrendsData;
   categories: TrendCategory[];
   individual?: boolean;
-  compare?: boolean;
   reviews?: TrendReview[];
   win?: boolean;
 }) {
-  const series = categories.flatMap((c) =>
-    (compare ? ["ALL_RECEIVED", "APPROVED_ONLY"] : ["SELECTED"]).map(
-      (dataset) => ({
-        key: `${c.id}:${dataset}`,
-        name: `${skillLabel(c)}${compare ? (dataset === "ALL_RECEIVED" ? " · All Received" : " · Approved Only") : ""}`,
-        color: `var(--trend-${c.slug}, #2563eb)`,
-        dataset,
-        category: c,
-      }),
-    ),
-  );
+  const series = categories.map((c) => ({
+    key: `${c.id}:SELECTED`,
+    name: skillLabel(c),
+    color: `var(--trend-${c.slug}, #2563eb)`,
+    category: c,
+  }));
   const days = [
     ...new Set(
       win ? data.wins.map((p) => p.date) : data.points.map((p) => p.date),
@@ -72,7 +65,7 @@ export const AnalyticsChart = memo(function AnalyticsChart({
               (p) =>
                 p.date === date &&
                 p.skillId === s.category.id &&
-                p.dataset === s.dataset,
+                p.dataset === "SELECTED",
             )?.average ?? null;
       return row as { timestamp: number } & Record<string, number | null>;
     }),
@@ -192,14 +185,9 @@ export const AnalyticsChart = memo(function AnalyticsChart({
                 key={s.key}
                 name={s.name}
                 fill={s.color}
-                shape={s.dataset === "APPROVED_ONLY" ? "diamond" : "circle"}
+                shape="circle"
                 data={reviews
-                  .filter(
-                    (r) =>
-                      r.skillId === s.category.id &&
-                      (s.dataset !== "APPROVED_ONLY" ||
-                        r.status === "PUBLISHED"),
-                  )
+                  .filter((r) => r.skillId === s.category.id)
                   .map((r) => ({ ...r, timestamp: Date.parse(r.submittedAt) }))}
                 line={false}
                 isAnimationActive={false}
@@ -231,9 +219,6 @@ export const AnalyticsChart = memo(function AnalyticsChart({
                   name={s.name}
                   stroke={s.color}
                   strokeWidth={2}
-                  strokeDasharray={
-                    s.dataset === "APPROVED_ONLY" ? "6 4" : undefined
-                  }
                   dot={{ r: 3 }}
                   connectNulls={false}
                   isAnimationActive={false}

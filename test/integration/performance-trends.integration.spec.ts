@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createValidationPipe } from "../../src/common/validation";
 import {
   TestDatabase,
   createFixtureUser,
@@ -330,6 +332,7 @@ const url = process.env.TEST_DATABASE_URL;
         .useValue(db)
         .compile(),
       app = module.createNestApplication();
+    app.useGlobalPipes(createValidationPipe());
     try {
       await app.init();
       const schema = module.get(GraphQLSchemaHost).schema;
@@ -360,6 +363,202 @@ const url = process.env.TEST_DATABASE_URL;
         summaries: [{ reviewCount: 0 }, { reviewCount: 0 }, { reviewCount: 0 }],
       });
       expect((await run(actor)).errors).toBeUndefined();
+    } finally {
+      await app.close();
+      if (saved) process.env.DATABASE_URL = saved;
+      else delete process.env.DATABASE_URL;
+    }
+  });
+  it("accepts the exact frontend Overview and Trends requests over HTTP with production validation", async () => {
+    await review({}, 4);
+    await review({ status: "PENDING" }, 3);
+    await review({ status: "REJECTED" }, 2);
+    const saved = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = url;
+    const { Test } = await import("@nestjs/testing"),
+      { AppModule } = await import("../../src/app.module"),
+      { PrismaService } = await import("../../src/prisma/prisma.service");
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(db)
+      .compile();
+    const app = module.createNestApplication();
+    app.useGlobalPipes(createValidationPipe());
+    const source = readFileSync(
+      "frontend/src/lib/performance-trends.ts",
+      "utf8",
+    ).match(/export const TRENDS_QUERY\s*=\s*`([^`]+)`/)![1];
+    try {
+      await app.listen(0, "127.0.0.1");
+      const address = app.getHttpServer().address() as { port: number };
+      const run = async (
+        filtersValue: Record<string, unknown> | null | undefined,
+        user: string | undefined = actor,
+      ) => {
+        const response = await fetch(
+          `http://127.0.0.1:${address.port}/graphql`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(user ? { Authorization: `Bearer ${clerkToken(user)}` } : {}),
+            },
+            body: JSON.stringify({
+              query: source,
+              variables:
+                filtersValue === undefined ? {} : { filters: filtersValue },
+            }),
+          },
+        );
+        return response.json() as Promise<any>;
+      };
+      const fixed = {
+        ...filters(),
+        from: from.toISOString(),
+        before: before.toISOString(),
+      };
+      const cases = [
+        {
+          metric: "SKILL_RATINGS",
+          period: "1M",
+          feedbackSource: "ALL_RECEIVED",
+          timeZone: "America/New_York",
+        },
+        {
+          metric: "WIN_RATE",
+          period: "ALL",
+          feedbackSource: "ALL_RECEIVED",
+          timeZone: "America/New_York",
+        },
+        {
+          ...fixed,
+          feedbackSource: "ALL_RECEIVED",
+          aggregation: "DAILY_AVERAGE",
+          compareApprovedVsAll: false,
+          rollingDays: 7,
+          cursor: null,
+          limit: 100,
+        },
+        { ...fixed, feedbackSource: "APPROVED_ONLY" },
+        { ...fixed, feedbackSource: "CUSTOM", feedbackStatuses: ["PENDING"] },
+        {
+          ...fixed,
+          feedbackSource: "CUSTOM",
+          feedbackStatuses: [],
+          skillCategories: [],
+        },
+        {
+          ...fixed,
+          skillCategories: [skillId, secondSkill],
+          compareApprovedVsAll: true,
+        },
+        { ...fixed, aggregation: "ROLLING_AVERAGE", rollingDays: 7 },
+        { ...fixed, aggregation: "ROLLING_AVERAGE", rollingDays: 30 },
+        { ...fixed, metric: "WIN_RATE" },
+        { from: null, before: null, cursor: null },
+        ...["1W", "1M", "3M", "YTD", "1Y", "ALL"].map((period) => ({ period })),
+      ];
+      for (const input of cases) {
+        const response = await run(input);
+        expect(response.errors).toBeUndefined();
+        expect(response.data.myPerformanceTrends).toBeDefined();
+      }
+      expect((await run(fixed)).data.myPerformanceTrends).toMatchObject({
+        feedbackSource: "ALL_RECEIVED",
+        summaries: expect.arrayContaining([
+          {
+            dataset: "SELECTED",
+            average: 3,
+            reviewCount: 3,
+            observationCount: 3,
+          },
+        ]),
+      });
+      expect(
+        (await run({ ...fixed, feedbackSource: "APPROVED_ONLY" })).data
+          .myPerformanceTrends.summaries[0].reviewCount,
+      ).toBe(1);
+      expect(
+        (
+          await run({
+            ...fixed,
+            feedbackSource: "CUSTOM",
+            feedbackStatuses: ["PENDING"],
+          })
+        ).data.myPerformanceTrends.summaries[0].reviewCount,
+      ).toBe(1);
+      const pageFilters = { ...fixed, aggregation: "INDIVIDUAL", limit: 1 };
+      const first = (await run(pageFilters)).data.myPerformanceTrends;
+      expect(first.reviews).toHaveLength(1);
+      expect(first.nextCursor).toBeTruthy();
+      const nextResponse = await run({
+        ...pageFilters,
+        from: first.from,
+        before: first.before,
+        cursor: first.nextCursor,
+      });
+      expect(nextResponse.errors).toBeUndefined();
+      expect(
+        nextResponse.data.myPerformanceTrends.reviews[0].feedbackId,
+      ).not.toBe(first.reviews[0].feedbackId);
+      for (const bad of [
+        { metric: "INVALID" },
+        { feedbackStatuses: ["DELETED"] },
+        { limit: 0 },
+        { timeZone: "Invalid/Zone" },
+        { recipientId: other },
+        { unexpected: true },
+      ])
+        expect((await run(bad)).errors).toBeDefined();
+      expect(
+        (await run(fixed, other)).data.myPerformanceTrends.summaries[0]
+          .reviewCount,
+      ).toBe(0);
+      const anonymous = await fetch(
+        `http://127.0.0.1:${address.port}/graphql`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: source,
+            variables: { filters: fixed },
+          }),
+        },
+      );
+      expect(((await anonymous.json()) as any).errors).toBeDefined();
+      const noArgument = await fetch(
+        `http://127.0.0.1:${address.port}/graphql`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${clerkToken(actor)}`,
+          },
+          body: JSON.stringify({
+            query: "query { myPerformanceTrends { feedbackSource } }",
+          }),
+        },
+      );
+      const noArg = (await noArgument.json()) as any;
+      expect(noArg.errors).toBeUndefined();
+      expect(noArg.data.myPerformanceTrends.feedbackSource).toBe(
+        "ALL_RECEIVED",
+      );
+      const nullable = await fetch(`http://127.0.0.1:${address.port}/graphql`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${clerkToken(actor)}`,
+        },
+        body: JSON.stringify({
+          query:
+            "query { myPerformanceTrends(filters:null) { feedbackSource } }",
+        }),
+      });
+      expect(
+        ((await nullable.json()) as any).data.myPerformanceTrends
+          .feedbackSource,
+      ).toBe("ALL_RECEIVED");
     } finally {
       await app.close();
       if (saved) process.env.DATABASE_URL = saved;

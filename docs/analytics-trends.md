@@ -128,3 +128,23 @@ Actual final check counts are recorded in the implementation report. Paid/live p
 | Prisma validation / diff whitespace | Passed |
 
 The targeted database commands also reran the ten new settings/validation unit tests, already included in the 345-unit total. Optional paid/live OpenAI tests were not run. No remaining build/type/test failure is outstanding. The eligibility and preference limitations described above are intentional; no new permissions or schema migration were introduced.
+
+## Strict GraphQL validation regression fix (December 7, 2026)
+
+Recent Performance and Trends use the same frontend `PerformanceTrends` operation and the `filters: PerformanceTrendInput` argument. The query, argument name and SDL already matched. The failure was in Nest's request validation: this input had GraphQL Field decorators but no class-validator metadata, while main.ts enabled transform, whitelist and forbidNonWhitelisted. Consequently every supported field was rejected as non-whitelisted. The earlier GraphQL test app had omitted the global production pipe and missed the failure.
+
+The fix adds optional/type/value/bound validators to every filter, per-item array validation and explicit Date transformation. Shared allowed-value lists keep the DTO and service consistent. Existing GraphQL String field contracts remain unchanged; no enum or unrelated operation was renamed. A shared createValidationPipe factory now supplies exactly the same strict configuration to the real bootstrap and regression tests. Unknown properties still fail. Unset/null optional DTO properties no longer overwrite the service's All Received/default chart settings, and nullable/omitted filters remain supported.
+
+Changed implementation files: `src/analytics/trends.models.ts`, `trends.constants.ts`, `trends.ts`, `dashboard.resolver.ts`, `src/common/validation.ts` and `src/main.ts`. Regression tests are in `test/performance-trend-validation.spec.ts` and `test/integration/performance-trends.integration.spec.ts`.
+
+Verification:
+
+- Reproduced all thirteen original whitelist errors before the fix.
+- 382 backend unit tests passed, including 37 new strict-validation cases.
+- 11 PostgreSQL/GraphQL integration tests passed with production validation installed. The HTTP regression sends the exact frontend query and checks Overview, all Trends filters/modes, pagination, omitted/null inputs, invalid values, unknown fields, authentication and recipient isolation.
+- 271 frontend tests passed. NestJS and Next.js production builds and backend typechecking passed; Next also ran frontend typechecking.
+- The code-first GraphQL schema was regenerated and is byte-for-byte unchanged; there is no separate operation-codegen script in this repository. Prisma Client was also regenerated without applying migrations.
+- A read-only connection to localhost/sports verified Overview and all Trends modes against existing local feedback. The tested recipient had two eligible reviews with ten rating observations; Win Rate returned 42 recorded days. The database contained 84 feedback sources. Before/after source, association and internal-rating checksums matched.
+- The stopped local server process was restored in Nest watch mode and the live localhost:3000 GraphQL endpoint returned HTTP 200 with all thirteen filter fields.
+
+No database reset, feedback/status update, rating recalculation, privacy relaxation, production change or deployment was performed. Current permission rules can legitimately produce an empty custom-status result; that is distinct from the fixed validation failure. Refresh an already-open Analytics page to replace its cached error with a new request.

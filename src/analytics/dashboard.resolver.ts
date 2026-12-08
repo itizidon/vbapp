@@ -14,7 +14,7 @@ import { DashboardService } from "./dashboard.service";
 export class DashboardResolver {
   constructor(private service: DashboardService) {}
   @Query(()=>PerformanceTrends)
-  myPerformanceTrends(@CurrentUser() user:AuthUser,@Args("filters",{type:()=>PerformanceTrendInput,nullable:true}) filters?:PerformanceTrendInput){return this.service.trends(user.id,filters);}
+  myPerformanceTrends(@CurrentUser() user:AuthUser,@Args("filters",{type:()=>PerformanceTrendInput,nullable:true}) filters?:PerformanceTrendInput){return this.service.trends(user.id,filters??undefined);}
   @Query(() => PerformanceSummary)
   myPerformanceSummary(@CurrentUser() user: AuthUser) {
     return this.service.performanceSummary(user.id);

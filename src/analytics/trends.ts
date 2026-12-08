@@ -1,10 +1,18 @@
+import {
+  TREND_METRICS,
+  TREND_PERIODS,
+  TREND_SOURCES,
+  TREND_AGGREGATIONS,
+  TREND_STATUSES,
+  TREND_ROLLING_DAYS,
+} from "./trends.constants";
+export { TREND_STATUSES } from "./trends.constants";
 import { PRIVACY_NOTICE_VERSION } from "../feedback/privacy";
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PerformanceTrendInput } from "./trends.models";
 import { dateRangeBounds } from "../common/date-range";
-export const TREND_STATUSES = ["PUBLISHED", "PENDING", "REJECTED"];
 export const TREND_SKILLS = [
   "attack",
   "defense",
@@ -77,6 +85,13 @@ export function normalizeTrends(
 ) {
   if (input.cursor && input.cursor.length > 4096)
     throw new BadRequestException("Invalid trend cursor");
+  // ValidationPipe creates a DTO instance with optional undefined properties.
+  // Neither those properties nor nullable optional filters should erase defaults.
+  const provided = Object.fromEntries(
+    Object.entries(input ?? {}).filter(
+      ([, value]) => value !== undefined && value !== null,
+    ),
+  ) as PerformanceTrendInput;
   const o = {
     metric: "SKILL_RATINGS",
     period: "1M",
@@ -86,16 +101,14 @@ export function normalizeTrends(
     rollingDays: 7,
     timeZone: "UTC",
     limit: 100,
-    ...input,
+    ...provided,
   };
   if (
-    !["SKILL_RATINGS", "WIN_RATE"].includes(o.metric) ||
-    !["1W", "1M", "3M", "YTD", "1Y", "ALL"].includes(o.period) ||
-    !["ALL_RECEIVED", "APPROVED_ONLY", "CUSTOM"].includes(o.feedbackSource) ||
-    !["DAILY_AVERAGE", "INDIVIDUAL", "ROLLING_AVERAGE"].includes(
-      o.aggregation,
-    ) ||
-    ![7, 30].includes(o.rollingDays) ||
+    !TREND_METRICS.includes(o.metric) ||
+    !TREND_PERIODS.includes(o.period) ||
+    !TREND_SOURCES.includes(o.feedbackSource) ||
+    !TREND_AGGREGATIONS.includes(o.aggregation) ||
+    !TREND_ROLLING_DAYS.includes(o.rollingDays) ||
     !Number.isInteger(o.limit) ||
     o.limit < 1 ||
     o.limit > 200

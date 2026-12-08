@@ -209,7 +209,6 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
       initialSkill ? [initialSkill] : null,
     ),
     [display, setDisplay] = useState("DAILY_AVERAGE"),
-    [compare, setCompare] = useState(false),
     [filtersOpen, setFiltersOpen] = useState(false),
     [historyMode, setHistoryMode] = useState<"internal" | "self">("internal"),
     [historySkill, setHistorySkill] = useState(""),
@@ -241,7 +240,6 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
     ...(selected ? { skillCategories: selected } : {}),
     aggregation,
     rollingDays: display === "ROLLING_30" ? 30 : 7,
-    compareApprovedVsAll: !win && compare,
   };
   const query = useInfiniteQuery({
     queryKey: ["performance-trends", filters],
@@ -430,7 +428,6 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
                         type="button"
                         key={c.id}
                         aria-pressed={active}
-                        disabled={compare && !active && chosen.length >= 2}
                         className={`flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm disabled:opacity-40 ${active ? "border-primary bg-accent" : "border-border"}`}
                         onClick={() =>
                           setSelected((old) => {
@@ -453,22 +450,6 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
                   })}
                 </div>
               </fieldset>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={compare}
-                  disabled={
-                    !compare && (chosen.length < 1 || chosen.length > 2)
-                  }
-                  onChange={(e) => setCompare(e.target.checked)}
-                />
-                Compare All Received vs Approved
-              </label>
-              <p className="subtle text-xs">
-                Choose one or two skills for comparison. Solid lines/circles
-                show All Received; dashed lines/diamonds show Approved Only.
-                Turn comparison off to add more skills.
-              </p>
             </>
           )}
           <label className="field max-w-sm">
@@ -490,7 +471,7 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
       <p className="text-sm font-semibold">
         {win
           ? "Match results"
-          : `Raw received feedback · ${compare ? "All Received vs Approved" : sourceLabel(source)}`}{" "}
+          : `Raw received feedback · ${sourceLabel(source)}`}{" "}
         <span className="subtle font-normal">· {timeZone}</span>
       </p>
       <div
@@ -532,25 +513,6 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
           </div>
         ))}
       </div>
-      {compare && !win && data && (
-        <div
-          className="flex flex-wrap gap-4 text-sm"
-          aria-label="Comparison summary"
-        >
-          {["ALL_RECEIVED", "APPROVED_ONLY"].map((dataset) => {
-            const s = data.summaries.find((s) => s.dataset === dataset);
-            return (
-              <p key={dataset}>
-                {dataset === "ALL_RECEIVED" ? "All Received" : "Approved Only"}:{" "}
-                {s?.average == null
-                  ? "Not rated"
-                  : `${s.average.toFixed(2)} / 5`}{" "}
-                ({s?.reviewCount ?? 0} reviews)
-              </p>
-            );
-          })}
-        </div>
-      )}
       {query.error ? (
         <ErrorState error={query.error} retry={() => query.refetch()} />
       ) : query.isPending ? (
@@ -576,19 +538,14 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
               data={data}
               categories={chosen}
               individual={individual}
-              compare={compare}
               reviews={reviews}
               win={win}
             />
             {individual && (
               <>
                 <p className="subtle text-sm">
-                  Showing {reviews.length} of{" "}
-                  {compare
-                    ? data.summaries.find((s) => s.dataset === "ALL_RECEIVED")
-                        ?.observationCount
-                    : summary?.observationCount}{" "}
-                  rating observations. Individual points are not connected.
+                  Showing {reviews.length} of {summary?.observationCount} rating
+                  observations. Individual points are not connected.
                 </p>
                 {query.hasNextPage && (
                   <Button
@@ -673,12 +630,7 @@ export function Trends({ initialSkill }: { initialSkill?: string | null }) {
                                 {skillLabel(
                                   categories.find((c) => c.id === p.skillId)!,
                                 )}{" "}
-                                ·{" "}
-                                {p.dataset === "SELECTED"
-                                  ? sourceLabel(source)
-                                  : p.dataset === "ALL_RECEIVED"
-                                    ? "All Received"
-                                    : "Approved Only"}
+                                · {sourceLabel(source)}
                               </td>
                               <td className="p-2">
                                 {p.average.toFixed(2)} / 5 ({p.count}{" "}

@@ -67,10 +67,10 @@ it("draws individual feedback as points with no lines between reviews", () => {
   );
   expect(screen.queryByTestId("line")).not.toBeInTheDocument();
 });
-it("names both comparison series and never connects missing days", () => {
-  render(<AnalyticsChart data={data} categories={categories} compare />);
-  expect(screen.getByText("Passing · All Received")).toBeInTheDocument();
-  expect(screen.getByText("Passing · Approved Only")).toBeInTheDocument();
+it("draws one series per selected skill and never connects missing days", () => {
+  render(<AnalyticsChart data={data} categories={categories} />);
+  expect(screen.getAllByTestId("line")).toHaveLength(1);
+  expect(screen.getByText("Passing")).toBeInTheDocument();
   expect(
     screen
       .getAllByTestId("line")

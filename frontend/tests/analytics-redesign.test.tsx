@@ -21,11 +21,10 @@ vi.mock("../src/components/rating-history-chart", () => ({
   RatingHistoryChart: () => <p>Original rating history</p>,
 }));
 vi.mock("../src/components/analytics-chart", () => ({
-  AnalyticsChart: ({ individual, compare, win }: any) => (
+  AnalyticsChart: ({ individual, win }: any) => (
     <div
       data-testid="trend-chart"
       data-individual={String(individual)}
-      data-compare={String(compare)}
       data-win={String(win)}
     />
   ),
@@ -181,7 +180,6 @@ it("defaults every skill, All Received, one month and daily averages without an 
     period: "1M",
     feedbackSource: "ALL_RECEIVED",
     aggregation: "DAILY_AVERAGE",
-    compareApprovedVsAll: false,
   });
   expect(inputs(fetcher)[0].skillCategories).toBeUndefined();
   expect(screen.getByRole("button", { name: "1 month" })).toHaveAttribute(
@@ -230,26 +228,35 @@ it("supports Approved Only and reveals status controls only for Custom", async (
     ]),
   );
 });
-it("changes categories without silently dropping them and limits comparison to two", async () => {
+it("allows all five skills without a comparison control or request", async () => {
   const fetcher = setup();
   await loaded();
   expandFilters();
-  const compare = screen.getByRole("checkbox", {
-    name: "Compare All Received vs Approved",
-  });
-  expect(compare).toBeDisabled();
+  expect(
+    screen.queryByRole("checkbox", {
+      name: "Compare All Received vs Approved",
+    }),
+  ).not.toBeInTheDocument();
   for (const name of ["Attacking", "Defense", "Passing"])
     fireEvent.click(screen.getByRole("button", { name: `${name} ✓` }));
-  expect(compare).toBeEnabled();
-  fireEvent.click(compare);
   await vi.waitFor(() =>
-    expect(inputs(fetcher).at(-1).compareApprovedVsAll).toBe(true),
+    expect(inputs(fetcher).at(-1).skillCategories).toEqual([
+      "setting",
+      "serving",
+    ]),
   );
-  expect(screen.getByRole("button", { name: "Passing" })).toBeDisabled();
-  expect(inputs(fetcher).at(-1).skillCategories).toEqual([
-    "setting",
-    "serving",
-  ]);
+  for (const name of ["Attacking", "Defense", "Passing"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+  }
+  await vi.waitFor(() =>
+    expect(inputs(fetcher).at(-1).skillCategories).toHaveLength(5),
+  );
+  expect(
+    inputs(fetcher).every((input) => !("compareApprovedVsAll" in input)),
+  ).toBe(true);
+  expect(screen.queryByLabelText("Comparison summary")).not.toBeInTheDocument();
 });
 it("offers individual points with explicit paging and a detail link", async () => {
   const fetcher = setup();

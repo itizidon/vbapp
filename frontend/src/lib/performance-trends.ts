@@ -5,7 +5,6 @@ export const DEFAULT_TRENDS_SETTINGS = {
   feedbackSource: "ALL_RECEIVED",
   selectedSkills: ["ATTACKING", "DEFENSE", "PASSING", "SETTING", "SERVING"],
   aggregation: "DAILY_AVERAGE",
-  compareApprovedVsAll: false,
 } as const;
 export type FeedbackSource = "ALL_RECEIVED" | "APPROVED_ONLY" | "CUSTOM";
 export interface TrendCategory extends AnalyticsCategory {
