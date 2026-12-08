@@ -231,6 +231,16 @@ async function verify(db, manifest) {
     throw Error("Expected feedback columns are missing");
   return { ...state, invalidParticipantStates: 0, prismaReads: "passed" };
 }
+function backupPolicy(env) {
+  const backupReferenceProvided = !!env.MIGRATION_BACKUP_REFERENCE?.trim();
+  const backupSkipped =
+    !backupReferenceProvided && env.MIGRATION_SKIP_BACKUP === "true";
+  if (!backupReferenceProvided && !backupSkipped)
+    throw Error(
+      "Set MIGRATION_BACKUP_REFERENCE, or explicitly set MIGRATION_SKIP_BACKUP=true to proceed without a backup.",
+    );
+  return { backupReferenceProvided, backupSkipped };
+}
 async function main(args = process.argv.slice(2), env = process.env) {
   const command = args[0] ?? "artifacts";
   if (!["artifacts", "plan", "deploy", "verify"].includes(command))
@@ -262,9 +272,10 @@ async function main(args = process.argv.slice(2), env = process.env) {
       "Use the exact documented command; deployment requires --execute and --confirm-database NAME",
     );
   const destination = target(env);
-  if (command === "deploy" && !env.MIGRATION_BACKUP_REFERENCE?.trim())
-    throw Error(
-      "Set MIGRATION_BACKUP_REFERENCE to the reviewed durable backup/snapshot reference before executing",
+  const backup = command === "deploy" ? backupPolicy(env) : undefined;
+  if (backup?.backupSkipped)
+    console.warn(
+      "Proceeding without a database backup at the operator's explicit request.",
     );
   const { PrismaClient } = require("@prisma/client");
   const db = new PrismaClient({
@@ -312,7 +323,7 @@ async function main(args = process.argv.slice(2), env = process.env) {
         sourceDataPreserved: true,
         baselineParticipants:
           "unchanged legacy data; new status defaults to ACCEPTED",
-        backupReferenceProvided: true,
+        ...backup,
       }),
     );
   } finally {
@@ -329,6 +340,7 @@ if (require.main === module)
     process.exitCode = 1;
   });
 module.exports = {
+  backupPolicy,
   APPROVED,
   SOURCE_TABLES,
   artifacts,

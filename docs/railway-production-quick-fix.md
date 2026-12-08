@@ -4,6 +4,19 @@ The previous commit supplied a **separate opt-in** migration configuration. The 
 
 No production connection, migration or deployment has been performed here. Before pushing, disable automatic production deployment so that committing these fixes does not execute migrations before your backup review. Commit/review the changes first, then approve the steps below yourself.
 
+
+## Explicitly proceeding without a backup
+
+At the operator's explicit request, the runner supports proceeding without a backup. In the Railway service that actually runs the migration (backend pre-deploy or one-time migration job), set:
+
+```dotenv
+MIGRATION_SKIP_BACKUP=true
+```
+
+Leave `MIGRATION_BACKUP_REFERENCE` unset if no backup exists; do not enter a fictitious reference. Use the same preview, migration and verification commands documented below. Only the exact value `true` bypasses the backup-reference requirement. Target/identity/checksum guards, Prisma advisory locking, source-preservation checks and fail-closed startup remain unchanged. Completion accurately reports `backupReferenceProvided:false` and `backupSkipped:true`. This option neither creates a backup nor supplies a recovery copy. Remove the variable after the one-time rollout; subsequent pre-deploy runs will again require a backup reference unless you explicitly opt out again.
+
+The backup-based path below remains the default. No production migration is executed by adding this documentation or editing local files.
+
 ## 1. Confirm the selected production service and backup
 
 Use the **backend service**, in its production environment. Check project/environment/database-service UUIDs in Railway; the name `railway` is not enough. Review a durable PostgreSQL backup/snapshot and how you would restore it. Pause application writes and AI workers during the migration and preservation checks.

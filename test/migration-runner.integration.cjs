@@ -163,6 +163,10 @@ test(
       await assert.rejects(
         db.match.findMany({ take: 1, include: { participants: true } }),
       );
+      if (process.env.TEST_MIGRATION_SKIP_BACKUP === "1") {
+        delete env.MIGRATION_BACKUP_REFERENCE;
+        env.MIGRATION_SKIP_BACKUP = "true";
+      }
       const deployed = run(join(root, "scripts/migrations/runner.cjs"), [
         "deploy",
         "--execute",
@@ -170,6 +174,10 @@ test(
         name,
       ]);
       assert.ok(deployed.includes('"sourceDataPreserved":true'));
+      if (process.env.TEST_MIGRATION_SKIP_BACKUP === "1") {
+        assert.ok(deployed.includes('"backupReferenceProvided":false'));
+        assert.ok(deployed.includes('"backupSkipped":true'));
+      }
       await startBackend({
         verify: () => verifyMain(["verify"], env),
         serve: () => {

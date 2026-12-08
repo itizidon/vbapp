@@ -5,6 +5,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const {
   artifacts,
+  backupPolicy,
   APPROVED,
   target,
   migrationState,
@@ -230,4 +231,28 @@ test("missing or invalid migrations prevent startup and never trigger migration 
     /pending migrations/,
   );
   assert.equal(started, false);
+});
+
+test("backup omission requires the exact explicit opt-in", () => {
+  for (const value of [undefined, "", "false", "yes", "1"])
+    assert.throws(
+      () => backupPolicy({ MIGRATION_SKIP_BACKUP: value }),
+      /BACKUP_REFERENCE/,
+    );
+  assert.deepEqual(backupPolicy({ MIGRATION_SKIP_BACKUP: "true" }), {
+    backupReferenceProvided: false,
+    backupSkipped: true,
+  });
+});
+test("a real backup reference is reported accurately even when skip is enabled", () => {
+  assert.deepEqual(
+    backupPolicy({
+      MIGRATION_BACKUP_REFERENCE: "reviewed-snapshot",
+      MIGRATION_SKIP_BACKUP: "true",
+    }),
+    {
+      backupReferenceProvided: true,
+      backupSkipped: false,
+    },
+  );
 });

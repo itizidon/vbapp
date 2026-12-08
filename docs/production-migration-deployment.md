@@ -2,6 +2,19 @@
 
 This is a reviewed plan, **not authorization to execute it**. No production connection, migration, reset, seed or deployment was performed while preparing these changes. The canonical `railway.backend.json` now selects the migration-capable backend Dockerfile, the guarded pre-deploy command, and read-only startup verification. `railway.backend-migrations.json` is an identical compatibility alias. These changes do not change Railway settings or deploy anything from this workspace; explicitly review and approve the rollout. Commit the new runner/images/configuration before expecting Railway to use them. Do not commit `.env` or backup files.
 
+
+## Explicitly proceeding without a backup
+
+At the operator's explicit request, the runner supports proceeding without a backup. In the Railway service that actually runs the migration (backend pre-deploy or one-time migration job), set:
+
+```dotenv
+MIGRATION_SKIP_BACKUP=true
+```
+
+Leave `MIGRATION_BACKUP_REFERENCE` unset if no backup exists; do not enter a fictitious reference. Use the same preview, migration and verification commands documented below. Only the exact value `true` bypasses the backup-reference requirement. Target/identity/checksum guards, Prisma advisory locking, source-preservation checks and fail-closed startup remain unchanged. Completion accurately reports `backupReferenceProvided:false` and `backupSkipped:true`. This option neither creates a backup nor supplies a recovery copy. Remove the variable after the one-time rollout; subsequent pre-deploy runs will again require a backup reference unless you explicitly opt out again.
+
+The backup-based path below remains the default. No production migration is executed by adding this documentation or editing local files.
+
 ## Findings
 
 All four SQL files are tracked, unchanged from Git HEAD, and included in the 27-entry SHA-256 manifest (`scripts/migrations/manifest.json`). Their introducing commit is `7eb5d08`. The original backend Railway configuration built with `pnpm build`, started with `pnpm start:prod`, and had an **empty pre-deploy command**. The earlier repair supplied only an opt-in configuration, so deploying its commit alone did not enable migrations. The canonical file is now corrected to use `docker/backend.Dockerfile` and the pre-deploy runner. `.dockerignore` excludes neither `prisma/` nor `scripts/migrations/`.
@@ -23,7 +36,7 @@ All four are transactional. They contain no DROP/TRUNCATE/DELETE of source table
 
 1. Confirm the **production project UUID**, **environment UUID**, and **PostgreSQL service UUID** in Railway. A database called `railway` or a hostname `postgres.railway.internal` alone cannot distinguish QA from production.
 2. Confirm the deployed Git commit contains all 27 migrations and the runner/configuration below. Root Directory must be this backend repository root (the directory containing `package.json` and `prisma`), not `frontend` or `docker`.
-3. Take a Railway database backup/snapshot (or an independently verified matching-version pg_dump backup) and record its durable reference and restore procedure. A backup in an ephemeral application container is insufficient. The runner requires an acknowledgement reference; it cannot establish that a Railway snapshot is restorable.
+3. Take a Railway database backup/snapshot (or an independently verified matching-version pg_dump backup) and record its durable reference and restore procedure. A backup in an ephemeral application container is insufficient. By default the runner requires an acknowledgement reference; it cannot establish that a Railway snapshot is restorable.
 4. Schedule maintenance. Pause writes from the frontend, backend replicas, scheduled tasks and AI workers for the actual migration and before/after fingerprint checks. The old application can otherwise keep writing while pre-deploy runs. Compare pre/post hashes only while writes are paused.
 5. Review the preview: normally `applied:23`, `pending` exactly the four names in the table, `total:27`, expected target IDs/host/name. Failed records, checksum changes, history gaps or a pre-Clerk baseline are blockers. Do not resolve them blindly.
 6. Only then authorize execution. Railway must select the canonical file or equivalent UI settings; merely committing a custom-named configuration file does not select it.
