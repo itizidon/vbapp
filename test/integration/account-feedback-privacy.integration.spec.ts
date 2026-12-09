@@ -146,6 +146,27 @@ const url = process.env.TEST_DATABASE_URL;
       const row = await feedback();
       return row;
     }
+    it("reproduces checked saved choices after rollout, then restores the audit only on explicit reapplication", async () => {
+      const person = fixtureUsers.get(recipient)!;
+      person.privateMetadata.feedbackPrivacy = { version: 1, policyVersion: "1", showApprovedFeedback: true, showPublicSkillRatings: true, allowAiAnalysisOfReceivedFeedback: true, allowAiAnalysisOfWrittenFeedback: true };
+      const original = await settings.get(recipient);
+      expect(original.allowAiAnalysisOfReceivedFeedback).toBe(true);
+      expect((await policy.coachingStatus(recipient)).code).toBe("SYNC_REQUIRED");
+      expect(await policy.ensurePlayerCurrent(recipient)).toBe(false);
+      expect(await db.privacyPreferenceEvent.count({where:{clerkUserId:recipient}})).toBe(0);
+      await settings.update(recipient, {
+        showApprovedFeedback: original.showApprovedFeedback,
+        showPublicSkillRatings: original.showPublicSkillRatings,
+        allowAiAnalysisOfReceivedFeedback: original.allowAiAnalysisOfReceivedFeedback,
+        allowAiAnalysisOfWrittenFeedback: original.allowAiAnalysisOfWrittenFeedback,
+      });
+      expect((await policy.coachingStatus(recipient)).code).toBe("READY");
+      expect(await policy.ensurePlayerCurrent(recipient)).toBe(true);
+      const reapplied = await settings.get(recipient);
+      for (const key of ["showApprovedFeedback", "showPublicSkillRatings", "allowAiAnalysisOfReceivedFeedback", "allowAiAnalysisOfWrittenFeedback"] as const)
+        expect(reapplied[key]).toBe(original[key]);
+      expect(await db.privacyPreferenceEvent.count({where:{clerkUserId:recipient,status:"APPLIED"}})).toBe(4);
+    });
     it("new accounts default off and old review grants cannot authorize paid processing", async () => {
       const row = await feedback();
       expect(await settings.get(recipient)).toMatchObject({

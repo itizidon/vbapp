@@ -1,5 +1,4 @@
 import { FeedbackPrivacyPolicyService } from "../privacy/policy";
-import { ForbiddenException } from "@nestjs/common";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { isUUID } from "class-validator";
 import { PrismaService } from "../prisma/prisma.service";
@@ -27,14 +26,7 @@ export class FeedbackAnalysisService {
     actorId: string,
     sportId: string,
   ): Promise<FeedbackAnalysisResult> {
-    if (
-      !(await new FeedbackPrivacyPolicyService(this.db).ensurePlayerCurrent(
-        actorId,
-      ))
-    )
-      throw new ForbiddenException(
-        "Private AI coaching is disabled in your account privacy settings",
-      );
+    await new FeedbackPrivacyPolicyService(this.db).assertPlayerCurrent(actorId);
     const sport = await this.db.sport.findFirst({
       where: { id: sportId, slug: { in: ["volleyball", "beach-volleyball"] } },
       select: { id: true },

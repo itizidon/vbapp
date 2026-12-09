@@ -21,6 +21,12 @@ export class FeedbackPrivacyPreferencesModel {
   @Field() allowAiAnalysisOfWrittenFeedback!: boolean;
   @Field({ nullable: true }) updatedAt?: string;
 }
+@ObjectType()
+export class CoachingPrivacyStatusModel {
+  @Field() code!: string;
+  @Field() message!: string;
+  @Field() canReapplySavedChoices!: boolean;
+}
 @InputType()
 export class UpdateFeedbackPrivacyPreferencesInput {
   @Field(() => Int, { nullable: true })
@@ -74,6 +80,11 @@ export class FeedbackPrivacyPreferencesResolver {
     @CurrentUser() u: AuthUser,
   ) {
     return this.service.get(u.id);
+  }
+  @Query(() => CoachingPrivacyStatusModel) myCoachingPrivacyStatus(
+    @CurrentUser() u: AuthUser,
+  ) {
+    return this.service.coachingStatus(u.id);
   }
   @Mutation(() => FeedbackPrivacyPreferencesModel)
   updateFeedbackPrivacyPreferences(

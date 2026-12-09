@@ -116,3 +116,27 @@ The disposable integration catalog marks the shared volleyball skills as not req
 ## Production rollout follow-up
 
 The current [privacy rollout guide](privacy-rollout.md) supersedes this document's earlier artifact-removal and migration-data-phase descriptions. The unreleased migration now retains AI artifacts/cached content and restricts their use; account changes quarantine affected generations. Physical cleanup is separately previewed and retention-approved through `privacy:cleanup`. A versioned one-time Clerk-backed notice is now implemented. Existing local migration history is not rewritten; review the guide's checksum provenance note before any remote deployment.
+
+## Diagnosing a checked AI switch with coaching denied
+
+The four switches display saved Clerk choices. Optional AI also requires the latest receiving-player SQL permission event to be APPLIED, adult age eligibility, and no unfinished contributing-reviewer privacy update. The rollout can therefore leave all four choices checked while the newly created SQL permission projection is absent. A failed cross-store update can similarly leave the desired value true in Clerk while its audit remains PENDING/FAILED. Previously all these conditions produced the same misleading "disabled in your account privacy settings" error.
+
+`myCoachingPrivacyStatus { code message canReapplySavedChoices }` is an authenticated, current-user-only **read-only** query. It distinguishes DISABLED, AGE_REQUIRED, UNDERAGE, SYNC_REQUIRED, SAVE_INCOMPLETE, REVIEWER_UPDATE_PENDING, READY and UNAVAILABLE. It does not return raw birth dates, feedback text, another reviewer's identity or choices, and never writes consent or starts provider processing. READY means account privacy checks are complete; it is not a claim that an AI model, worker or analytical profile is available.
+
+Account → Feedback & Privacy shows this explanation. When the user's own saved choice lacks a completed permission event, it offers **Apply saved choices**. Only an explicit click submits the four currently displayed booleans through the existing authenticated, idempotent mutation. The existing Clerk verification, artifact quarantine and APPLIED audit workflow still runs. Loading the page or asking for diagnostics never imports historical grants or updates consent automatically. A reviewer privacy failure or age restriction cannot be repaired by the receiving player granting themselves permission over the reviewer's data.
+
+The AI Coach preserves the server's privacy explanation in its profile banner and links to Account Settings. Chat denials now explain the blocked condition instead of calling every denial an opt-out. Server-side authorization/eligibility is unchanged. No Prisma migration or new environment variables are needed; deploy the backend before the updated frontend so the diagnostic query is available. On an older backend, diagnostic failure does not prevent reading or editing the four existing choices.
+
+### Production follow-up
+
+1. Open Account → Feedback & Privacy and read the diagnostic explanation.
+2. If Apply saved choices is offered, review the displayed choices and click it to finish the existing permission workflow; toggling everything off/on is unnecessary.
+3. For AGE_REQUIRED, update the real birth date under player details. UNDERAGE remains ineligible; checking the box does not bypass the age rule.
+4. For an incomplete contributing reviewer's update, that update must finish; the recipient cannot authorize another person's feedback.
+5. Once privacy status is READY, retry the AI question. A subsequent profile-pending/config/provider error is a separate processing/readiness issue. Existing AI Coach/extraction workers and provider configuration still apply; no paid worker, backfill or production processing is started by this fix.
+
+All four switches are independently tested ON/OFF through the backend and through frontend mutations. Show approved feedback still requires per-review sharing authorization and match access; it is not retroactive publication. Public skill ratings still require a public account. The received-feedback AI choice permits analysis about the owner; the written-feedback AI choice governs feedback the owner writes for other players. Neither visibility choice grants AI processing, and the owner's written-feedback setting cannot replace another reviewer's permission.
+
+The regression fixture reproduces all four Clerk choices true with zero permission events, proves coaching is denied and diagnostic reads make no writes, then explicitly reapplies the unchanged choices and verifies APPLIED events and restored privacy eligibility. Existing source records and rating calculations are preserved. Production records have not been inspected or changed from this workspace; the live diagnostic identifies which of these conditions applies to the production account.
+
+Verified locally for this fix: 399 backend unit tests, 103 PostgreSQL/domain tests across six suites, 297 frontend tests, and backend/frontend production builds and typechecks. No production data or permissions were changed, and no live AI provider requests were run.

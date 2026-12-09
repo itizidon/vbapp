@@ -3,7 +3,6 @@ import { coachingProfile } from "../auth/clerk/profile-fields";
 import { ClerkUserService } from "../auth/clerk/users";
 import {
   BadRequestException,
-  ForbiddenException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -345,15 +344,7 @@ export class AiCoachService {
       );
     input = { ...input, question: input.question.trim() };
     const clerkOwner = await this.users.getUserById(actorId, true);
-    if (
-      !(await new FeedbackPrivacyPolicyService(
-        this.db,
-        this.users,
-      ).ensurePlayerCurrent(actorId))
-    )
-      throw new ForbiddenException(
-        "Private AI coaching is disabled in your account privacy settings",
-      );
+    await new FeedbackPrivacyPolicyService(this.db, this.users).assertPlayerCurrent(actorId);
     const sport = await this.db.sport.findFirst({
       where: {
         id: input.sportId,

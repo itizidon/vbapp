@@ -240,13 +240,6 @@ function FeedbackSubmissionFields({
   const [review, setReview] = useState(false);
   const [mode, setMode] = useState<"quick" | "cards">("quick");
   const displayMode = mode;
-  const stepPanel = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
-  useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
-    stepPanel.current?.focus({ preventScroll: true });
-  }, [stepIndex, review, matchIndex, mode]);
   const [validationError, setValidationError] = useState("");
   const lockedSubmission = useRef(false);
   const form = useForm<z.infer<typeof feedbackSchema>>({
@@ -285,7 +278,6 @@ function FeedbackSubmissionFields({
     setStepIndex(skillIndex);
     setReview(false);
     setValidationError("");
-    moved.current = true;
   }
   function requestReviews(values: z.infer<typeof feedbackSchema>) {
     return (individualRequest ? requestMatches : [null]).map((match) => {
@@ -300,7 +292,6 @@ function FeedbackSubmissionFields({
     });
   }
   function editStep(index: number) {
-    moved.current = true;
     setStepIndex(index);
     setReview(false);
     setValidationError("");
@@ -340,7 +331,6 @@ function FeedbackSubmissionFields({
       return;
     }
     setValidationError("");
-    moved.current = true;
     if (individualRequest && matchIndex < requestMatches.length - 1)
       goMatch(matchIndex + 1);
     else setReview(true);
@@ -356,7 +346,6 @@ function FeedbackSubmissionFields({
     if (skip || answer?.rating == null)
       updateAnswer({ rating: null, comment: "", skipped: true });
     setValidationError("");
-    moved.current = true;
     if (stepIndex === 4) {
       if (individualRequest && !feedbackRatings(steps, answers).length) {
         setValidationError("Rate at least one category for this match.");
@@ -702,7 +691,7 @@ function FeedbackSubmissionFields({
               void form.handleSubmit((values)=>submit(values))(event);
           }}
         >
-          {(selectedConflicts.length>0||(mutation.error instanceof ApiError&&mutation.error.details?.conflicts?.length))&&<section role="alert" className="panel mb-4 space-y-3"><h2>Already reviewed</h2><p>You've already submitted feedback for this player in these matches. View your existing review instead.</p>{(selectedConflicts.length?selectedConflicts:(mutation.error as ApiError).details?.conflicts??[]).map(c=><p key={c.matchId}>{c.description|| (c.playedAt?new Date(c.playedAt).toLocaleString():`Match ${c.matchId}`)} {c.canView&&c.feedbackId&&<Link className="underline text-primary" href={`/feedback/${c.feedbackId}`}>View existing review</Link>}</p>)}{batchRequest&&selectedConflicts.length===requestMatches.length&&<p>All matches in this request have already been reviewed. View your existing reviews above.</p>}{batchRequest&&selectedConflicts.length>0&&selectedConflicts.length<requestMatches.length&&<Button type="button" variant="outline" onClick={()=>{setExcludedMatches(old=>[...new Set([...old,...selectedConflicts.map(c=>c.matchId)])]);setMatchIndex(0);setValidationError("");}}>Deselect already reviewed matches</Button>}</section>}
+          {(selectedConflicts.length>0||(mutation.error instanceof ApiError&&mutation.error.details?.conflicts?.length))&&<section role="alert" className="panel mb-4 space-y-3"><h2>Already reviewed</h2><p>You’ve already submitted feedback for this player in these matches. View your existing review instead.</p>{(selectedConflicts.length?selectedConflicts:(mutation.error as ApiError).details?.conflicts??[]).map(c=><p key={c.matchId}>{c.description|| (c.playedAt?new Date(c.playedAt).toLocaleString():`Match ${c.matchId}`)} {c.canView&&c.feedbackId&&<Link className="underline text-primary" href={`/feedback/${c.feedbackId}`}>View existing review</Link>}</p>)}{batchRequest&&selectedConflicts.length===requestMatches.length&&<p>All matches in this request have already been reviewed. View your existing reviews above.</p>}{batchRequest&&selectedConflicts.length>0&&selectedConflicts.length<requestMatches.length&&<Button type="button" variant="outline" onClick={()=>{setExcludedMatches(old=>[...new Set([...old,...selectedConflicts.map(c=>c.matchId)])]);setMatchIndex(0);setValidationError("");}}>Deselect already reviewed matches</Button>}</section>}
           {batchRequest&&!requestMatches.length&&<p role="alert">All selected matches have already been reviewed. Request a new link for other matches.</p>}
           <fieldset
             disabled={mutation.isPending}
@@ -907,8 +896,6 @@ function FeedbackSubmissionFields({
               </div>
             ) : (
               <div
-                ref={stepPanel}
-                tabIndex={-1}
                 className={`feedback-step-panel ${displayMode === "cards" ? "feedback-card-mode" : ""}`}
                 aria-label={
                   review
@@ -1182,7 +1169,6 @@ function FeedbackSubmissionFields({
                   </div>
                 ) : (
                   <FeedbackCategoryCard
-                    key={currentStep.key}
                     step={currentStep}
                     index={stepIndex}
                     answer={

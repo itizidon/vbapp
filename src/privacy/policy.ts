@@ -1,5 +1,5 @@
 import {guestPurpose} from "../feedback/guest-authorization";
-import { Injectable } from "@nestjs/common";
+import { Injectable, ForbiddenException } from "@nestjs/common";
 import { PrismaClient, Feedback } from "@prisma/client";
 import { ClerkUserService } from "../auth/clerk/users";
 import { feedbackPreferences, PrivacyKey } from "./preferences";
@@ -27,6 +27,86 @@ export class FeedbackPrivacyPolicyService {
     } catch {
       return false;
     }
+  }
+  /** Read-only explanation; never imports Clerk opt-ins into the SQL permission gate. */
+  async coachingStatus(
+    id: string,
+  ): Promise<{
+    code: string;
+    message: string;
+    canReapplySavedChoices: boolean;
+  }> {
+    const result = (
+      code: string,
+      message: string,
+      canReapplySavedChoices = false,
+    ) => ({ code, message, canReapplySavedChoices });
+    try {
+      const user = await this.users.getUserById(id, true);
+      if (!feedbackPreferences(user).allowAiAnalysisOfReceivedFeedback)
+        return result(
+          "DISABLED",
+          "Private AI coaching is disabled in your account privacy settings",
+        );
+      const age = calculateAge(privatePlayer(user).birthDate);
+      if (age === null)
+        return result(
+          "AGE_REQUIRED",
+          "Your AI privacy choice is saved, but coaching requires your date of birth. Update your player details in Account Settings.",
+        );
+      if (age < 18)
+        return result(
+          "UNDERAGE",
+          "Your AI privacy choice is saved, but external AI coaching is available only to adults aged 18 or older.",
+        );
+      const event = await this.db.privacyPreferenceEvent.findFirst({
+        where: {
+          clerkUserId: id,
+          preferenceKey: "allowAiAnalysisOfReceivedFeedback",
+        },
+        orderBy: [{ changedAt: "desc" }, { id: "desc" }],
+      });
+      if (!event || (event.status === "APPLIED" && !event.newValue))
+        return result(
+          "SYNC_REQUIRED",
+          "Your AI choice is saved, but its processing permission has not been applied. Open Account Settings → Feedback & Privacy and select Apply saved choices.",
+          true,
+        );
+      if (event.status !== "APPLIED")
+        return result(
+          "SAVE_INCOMPLETE",
+          "Your AI choice is saved, but its privacy update did not finish. Open Account Settings → Feedback & Privacy and select Apply saved choices to retry.",
+          true,
+        );
+      const [reviewers] = await this.db.$queryRaw<{ blocked: boolean }[]>`
+        WITH latest AS (
+          SELECT DISTINCT ON ("clerkUserId") "clerkUserId",status
+          FROM "PrivacyPreferenceEvent" WHERE "preferenceKey"='allowAiAnalysisOfWrittenFeedback'
+          AND "clerkUserId" IN (SELECT "reviewerId" FROM "Feedback" WHERE "recipientId"=${id} AND "reviewerId" IS NOT NULL)
+          ORDER BY "clerkUserId","changedAt" DESC,id DESC
+        ) SELECT EXISTS(SELECT 1 FROM latest WHERE status<>'APPLIED') AS blocked`;
+      if (reviewers?.blocked)
+        return result(
+          "REVIEWER_UPDATE_PENDING",
+          "A contributing feedback privacy update is incomplete. Coaching stays blocked until that update finishes; changing your own choices cannot authorize another reviewer's feedback.",
+        );
+      return result(
+        "READY",
+        "Your account privacy checks are complete. Coaching also requires eligible feedback, a prepared analytical profile and an available coaching service.",
+      );
+    } catch {
+      return result(
+        "UNAVAILABLE",
+        "Your coaching privacy status could not be verified. Please retry; optional AI processing remains blocked when permission cannot be verified.",
+      );
+    }
+  }
+  async assertPlayerCurrent(id: string): Promise<void> {
+    if (await this.ensurePlayerCurrent(id)) return;
+    const status = await this.coachingStatus(id);
+    throw new ForbiddenException(status.code === "READY"
+      ? "Your feedback privacy state changed. Please try again for a current analysis."
+      : status.message);
   }
   async canAnalyzeFeedback(
     f: Pick<Feedback, "id" | "recipientId" | "reviewerId">,

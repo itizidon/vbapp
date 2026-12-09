@@ -64,21 +64,42 @@ export function FeedbackPrivacySettingsSection() {
     staleTime: 0,
     refetchOnWindowFocus: "always",
   });
+  const statusKey = ["coaching-privacy-status", user.data?.me.id];
+  const status = useQuery({
+    queryKey: statusKey,
+    enabled: !!user.data?.me.id,
+    queryFn: () =>
+      gql<{
+        myCoachingPrivacyStatus: {
+          code: string;
+          message: string;
+          canReapplySavedChoices: boolean;
+        };
+      }>(`{myCoachingPrivacyStatus{code message canReapplySavedChoices}}`),
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+  type Choices = Omit<Preferences, "updatedAt">;
   const save = useMutation({
-    mutationFn: ({
-      name,
-      value,
-      requestId,
-    }: {
-      name: keyof Omit<Preferences, "updatedAt">;
-      value: boolean;
-      requestId: string;
-    }) =>
+    mutationFn: (
+      change: (
+        { name: keyof Choices; value: boolean } | { choices: Choices }
+      ) & { requestId: string },
+    ) =>
       gql<{ updateFeedbackPrivacyPreferences: Preferences }>(
         `mutation Privacy($input:UpdateFeedbackPrivacyPreferencesInput!){updateFeedbackPrivacyPreferences(input:$input){${feedbackPrivacyFields}}}`,
-        { input: { [name]: value, requestId } },
+        {
+          input: {
+            ...("choices" in change
+              ? change.choices
+              : { [change.name]: change.value }),
+            requestId: change.requestId,
+          },
+        },
       ),
     onSuccess: async (data) => {
+      void client.invalidateQueries({ queryKey: statusKey });
       client.setQueryData(key, {
         myFeedbackPrivacyPreferences: data.updateFeedbackPrivacyPreferences,
       });
@@ -100,6 +121,7 @@ export function FeedbackPrivacySettingsSection() {
       );
     },
     onError: () => {
+      void status.refetch();
       void query.refetch();
     },
   });
@@ -167,6 +189,53 @@ export function FeedbackPrivacySettingsSection() {
         External processing is unavailable for minors or accounts with an
         unknown age. A request already sent to a provider cannot be recalled.
       </p>
+      {status.data?.myCoachingPrivacyStatus && (
+        <div
+          className="space-y-2 rounded-xl border border-border p-4"
+          aria-label="Coaching privacy status"
+        >
+          <p role="status" className="text-sm">
+            {status.data.myCoachingPrivacyStatus.message}
+          </p>
+          {status.data.myCoachingPrivacyStatus.canReapplySavedChoices &&
+            query.data && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={save.isPending || query.isFetching}
+                onClick={() => {
+                  const preferences = query.data!.myFeedbackPrivacyPreferences;
+                  save.mutate({
+                    choices: {
+                      showApprovedFeedback: preferences.showApprovedFeedback,
+                      showPublicSkillRatings:
+                        preferences.showPublicSkillRatings,
+                      allowAiAnalysisOfReceivedFeedback:
+                        preferences.allowAiAnalysisOfReceivedFeedback,
+                      allowAiAnalysisOfWrittenFeedback:
+                        preferences.allowAiAnalysisOfWrittenFeedback,
+                    },
+                    requestId: crypto.randomUUID(),
+                  });
+                }}
+              >
+                Apply saved choices
+              </Button>
+            )}
+        </div>
+      )}
+      {status.error && (
+        <p className="subtle text-sm">
+          Coaching privacy status could not be checked.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void status.refetch()}
+          >
+            Retry status check
+          </button>
+        </p>
+      )}
       {save.isPending && <Pending label="Saving privacy settings…" />}
       {save.error && (
         <div>

@@ -122,6 +122,12 @@ type CoachMessagePage {
   nextCursor: ID
 }
 
+type CoachingPrivacyStatusModel {
+  canReapplySavedChoices: Boolean!
+  code: String!
+  message: String!
+}
+
 type CoachingSituationModel {
   categoryId: ID
   description: String!
@@ -1025,6 +1031,7 @@ type Query {
   myAiCoachMessages(conversationId: ID!, cursor: ID): CoachMessagePage!
   myAnalytics(before: DateTime, from: DateTime, timeZone: String! = "UTC"): AnalyticsDashboard!
   myCategoryFeedback(before: DateTime, from: DateTime, skillId: ID!): [IndividualCategoryFeedback!]!
+  myCoachingPrivacyStatus: CoachingPrivacyStatusModel!
   myDrillVideoPlayback(id: ID!): TrainingPlayback!
   myDrillVideoSubmissions(after: ID, limit: Int! = 20): [DrillVideoSubmissionModel!]!
   myFeedbackAnalysisProfile(sportId: ID!): FeedbackAnalysisResult!

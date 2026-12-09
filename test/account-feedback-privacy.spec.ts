@@ -412,3 +412,16 @@ it("reviewing unchanged existing AI choices does not interrupt their processing 
     quarantine.mockRestore();
   }
 });
+
+it.each([
+  "showApprovedFeedback", "showPublicSkillRatings", "allowAiAnalysisOfReceivedFeedback", "allowAiAnalysisOfWrittenFeedback",
+] as const)("persists %s independently and can turn it off without changing other choices", async key => {
+  const quarantine = jest.spyOn(FeedbackPrivacyPolicyService.prototype,"quarantineUser").mockResolvedValue();
+  try {
+    const { service, events } = setup();
+    expect(await service.update(id, {[key]:true})).toMatchObject({...DEFAULT_FEEDBACK_PRIVACY,[key]:true});
+    expect(events.at(-1)).toMatchObject({preferenceKey:key,newValue:true,status:"APPLIED"});
+    expect(await service.update(id, {[key]:false})).toMatchObject(DEFAULT_FEEDBACK_PRIVACY);
+    expect(events.at(-1)).toMatchObject({preferenceKey:key,newValue:false,status:"APPLIED"});
+  } finally { quarantine.mockRestore(); }
+});

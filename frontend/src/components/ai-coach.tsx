@@ -9,7 +9,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { LoaderCircle, Send, Sparkles, Plus } from "lucide-react";
-import { gql } from "@/lib/api";
+import { gql, ApiError } from "@/lib/api";
 import { useCatalog, useUser } from "@/lib/hooks";
 import {
   COACH_FIELDS,
@@ -253,7 +253,13 @@ export function CoachChat({
           <div className="ai-coach__chat">
             {profile.error ? (
               <p role="alert">
-                Your analytical profile is unavailable.{" "}
+                {profile.error instanceof ApiError &&
+                /privacy|date of birth|adults aged/i.test(profile.error.message)
+                  ? profile.error.message
+                  : "Your analytical profile is unavailable."}{" "}
+                <Link href="/account#feedback-privacy">
+                  Check Feedback &amp; Privacy
+                </Link>{" "}
                 <button type="button" onClick={() => void profile.refetch()}>
                   Retry
                 </button>

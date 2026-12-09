@@ -26,6 +26,11 @@ export class FeedbackPrivacyPreferencesService {
   async get(id: string) {
     return feedbackPreferences(await this.users.getUserById(id, true));
   }
+  async coachingStatus(id: string) {
+    return new FeedbackPrivacyPolicyService(this.db, this.users).coachingStatus(
+      id,
+    );
+  }
   async update(
     id: string,
     input: Partial<Record<PrivacyKey, boolean>> & {

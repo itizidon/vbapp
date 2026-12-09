@@ -41,6 +41,7 @@ afterEach(() => vi.unstubAllGlobals());
 function fixture(
   options: {
     empty?: boolean;
+    privacyError?: boolean;
     pending?: boolean;
     failOnce?: boolean;
     hold?: boolean;
@@ -65,6 +66,19 @@ function fixture(
   const requests: Record<string, unknown>[] = [];
   const fetcher = vi.fn(async (_url, init) => {
     const { query, variables } = JSON.parse(init.body);
+    if (options.privacyError && query.includes("query CoachProfile"))
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          errors: [
+            {
+              message:
+                "Private AI coaching is disabled in your account privacy settings",
+            },
+          ],
+        }),
+      };
     let data: unknown;
     if (query.includes("query CoachProfile"))
       data = {
@@ -246,4 +260,17 @@ it("labels pending evidence without linking to the restricted raw review", async
       hidden: true,
     }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the server privacy explanation and account repair link instead of hiding it behind profile unavailable", async () => {
+  fixture({ privacyError: true });
+  mount();
+  expect(
+    await screen.findByText(
+      "Private AI coaching is disabled in your account privacy settings",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Check Feedback & Privacy" }),
+  ).toHaveAttribute("href", "/account#feedback-privacy");
 });
